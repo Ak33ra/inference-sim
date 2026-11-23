@@ -25,6 +25,7 @@ by optimal isolated latency.
 | `lengthen_prefix.py` | The trace transform `prefix_isolated.py` applies: children inherit the root's context, plus a 16k-token system prompt. |
 | `loaded_prefix.py` | Loaded routing comparison with prefix caching on: Poisson family arrivals onto one cluster. |
 | `data-prefix/`, `data-prefix/oolong/` | Isolated results with prefix caching on; scratch in `work-prefix/` (gitignored). |
+| `data-prefix/traces/` | The lengthened traces those results were run on (zstd JSONL). |
 | `data-prefix/loaded/` | Summaries of the loaded comparison that chose the router. |
 
 Each data directory holds:
@@ -171,6 +172,36 @@ commit0's prompt tokens grow from 667 M to 2.58 G. With these traces, the best r
 sample families is 20% (commit0) and 17% (Oolong) faster than cache-off JSQ.
 `--no-inherit --system 0` runs the traces as recorded.
 
+**The lengthened traces are committed** as `data-prefix/traces/commit0.jsonl.zst` (164 families)
+and `data-prefix/traces/oolong.jsonl.zst` (22 families). Use them directly as the input of other
+prefix-caching experiments: they are weka-dag JSONL, one family per line, and each family keeps
+its recorded id.
+
+| File | sha256 of the decompressed JSONL |
+| --- | --- |
+| `commit0.jsonl.zst` | `10f6678057d8036e88dd3fe2dab71627bf85aac214c727177fa97878f68cd9a5` |
+| `oolong.jsonl.zst` | `a5dfa9df059e02c9f9a2e118b8164c3efc4d6d3ebdd21e4c22f30de572500c0b` |
+
+They are derived from the source traces in this repo:
+- `traces/commit0-fanout-buckets/*/traces.jsonl.zst`, filtered to ids starting `commit0`.
+- `natural-oolong-fanout.jsonl.zst`, whose sha256 is
+  `d028b68214415f1b48262482dbad4e9f1116383950045535ef3238a3e1491de2`.
+
+They are exactly the `WORK/families.used.jsonl` that `prefix_isolated.py` writes with the default
+transform, compressed with `zstd -19`. A default run on a whole dataset checks this and refuses to
+continue if the two differ. If you change the transform or the source traces on purpose,
+regenerate them:
+
+```bash
+rm -rf work-prefix/isolated/commit0         # its runs were made from the old families
+./replicate_prefix.sh --dataset commit0   # refused, after writing work-prefix/isolated/commit0/families.used.jsonl
+zstd -19 -f work-prefix/isolated/commit0/families.used.jsonl -o data-prefix/traces/commit0.jsonl.zst
+./replicate_prefix.sh --dataset commit0   # now runs
+```
+
+The check runs before any simulation, so a refused run costs seconds. Check a copy with
+`zstd -dc data-prefix/traces/commit0.jsonl.zst | sha256sum`.
+
 ### Router
 
 `research/configs/routers/pc-prefix1-active1.yaml` scores replicas with the prefix-cache scorer
@@ -235,6 +266,9 @@ commit0 load and Oolong up to 0.2 families/s.
 | `kv.csv` | One row per (family, seed, replica): GPU KV blocks, peak blocks in use, preemptions, cached blocks evicted. |
 | `summary.json` | The setup (router, transform, `max_model_len`), dropped families, families whose KV cache filled, preempted or evicted, and per-bucket medians. |
 
+`data-prefix/traces/` holds the lengthened input traces, `commit0.jsonl.zst` and
+`oolong.jsonl.zst` (see [Lengthened traces](#lengthened-traces)).
+
 `data-prefix/loaded/` holds the loaded sweep's `summary.csv` per dataset:
 - **Latency:** mean, median, p90 and max slowdown, and mean root latency.
 - **Cache:** hit rate and cached-block evictions.
@@ -293,16 +327,18 @@ Options are listed by `python3 prefix_isolated.py --help`:
 
 Finished runs are kept in `WORK/runs/` (default `work-prefix/isolated/<dataset>/`), and rerunning
 resumes. `WORK/setup.json` records the router and transform, and a rerun with a different setup
-is refused. `WORK/families.used.jsonl` holds the families as run.
+is refused. `WORK/families.used.jsonl` holds the families as run. With the default transform on a
+whole dataset, it must match `data-prefix/traces/<dataset>.jsonl.zst`.
 
-The loaded comparison, run after both datasets exist:
+The loaded comparison reads the committed traces and isolated latencies, so it doesn't need the
+isolated runs first:
 
 ```bash
 R=../../configs/routers
-python3 loaded_prefix.py --dataset commit0 --families work-prefix/isolated/commit0/families.used.jsonl \
+python3 loaded_prefix.py --dataset commit0 --families data-prefix/traces/commit0.jsonl.zst \
   --isolated data-prefix/root_e2e.csv --work work-prefix/loaded/commit0 \
   --rates 0.0175 0.035 0.07 0.1 0.14 0.2 --router jsq=$R/jsq.yaml --router pc-prefix1-active1=$R/pc-prefix1-active1.yaml
-python3 loaded_prefix.py --dataset oolong --families work-prefix/isolated/oolong/families.used.jsonl \
+python3 loaded_prefix.py --dataset oolong --families data-prefix/traces/oolong.jsonl.zst \
   --isolated data-prefix/oolong/root_e2e.csv --work work-prefix/loaded/oolong --copies 10 \
   --rates 0.05 0.1 0.15 0.2 0.3 --router jsq=$R/jsq.yaml --router pc-prefix1-active1=$R/pc-prefix1-active1.yaml
 ```

@@ -12,9 +12,9 @@ The stream is --copies passes over the families file, shuffled with --order-seed
 family gets id "<id>#c<k>" (its own token space, like every family). Every router and rate replays
 the same order.
 
-The families and isolated latencies come from prefix_isolated.py: --families is its
-WORK/families.used.jsonl (the families as run there, lengthened by default) and --isolated its
-root_e2e.csv (e.g. data-prefix/root_e2e.csv).
+--families is a weka-dag JSONL file, optionally zstd-compressed: for the lengthened traces,
+data-prefix/traces/<dataset>.jsonl.zst. --isolated is the matching prefix_isolated.py
+root_e2e.csv, e.g. data-prefix/root_e2e.csv.
 
 Usage: loaded_prefix.py --dataset commit0|oolong --families FILE --isolated ROOT_E2E.csv --work DIR
          --rates R [R ...] --router NAME=CONFIG|default [NAME=nocache:CONFIG ...] [--copies N] [--jobs N]
@@ -28,7 +28,9 @@ import prefix_isolated as pi
 
 
 def stream(families, copies, seed, path):
-    lines = [l for l in open(families) if l.strip()]
+    text = (subprocess.run(["zstd", "-dc", str(families)], capture_output=True, text=True, check=True).stdout
+            if families.suffix == ".zst" else families.read_text())
+    lines = [l for l in text.splitlines() if l.strip()]
     out = []
     for k in range(copies):
         for l in lines:

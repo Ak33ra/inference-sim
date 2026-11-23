@@ -31,9 +31,10 @@ Usage (BLIS_CATALOG and BLIS_REGISTRY must be set; replicate_prefix.sh does that
     prefix_isolated.py [--dataset commit0|oolong] [--work DIR] [--out DIR] [--seeds 42 43 ...] [--jobs N]
 Finished runs are kept in WORK/runs/; rerunning resumes. WORK/setup.json records the router and
 transform, and a rerun with different ones is refused. WORK/families.used.jsonl holds the families
-as run (the input for loaded_prefix.py).
+as run. With the default transform on a whole dataset it must equal the committed
+data-prefix/traces/<dataset>.jsonl.zst, or the run is refused.
 """
-import argparse, collections, concurrent.futures as cf, csv, json, os, pathlib, re, statistics, sys
+import argparse, collections, concurrent.futures as cf, csv, json, os, pathlib, re, statistics, subprocess, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
 import optimal_isolated as oi
@@ -51,6 +52,8 @@ BUILTIN = "BLIS default (llm-d built-in: queue 2, kv-cache-utilization 2, prefix
 KV_LINE = re.compile(r"BLIS_RESEARCH_KV instance=(\S+) total_blocks=(\d+) peak_used_blocks=(\d+) "
                      r"preemptions=(\d+) cached_evictions=(-?\d+)")
 FULL_FRACTION = 0.999  # a replica whose peak in-use blocks reach this share of its blocks is "full"
+PINNED = HERE / "data-prefix" / "traces"  # <dataset>.jsonl.zst: the lengthened families behind data-prefix/
+PINNED_SYSTEM = 16384
 
 ROUTER = DEFAULT_ROUTER  # --router: an EndpointPickerConfig path; None = BLIS's built-in llm-d router
 PREFIX_CACHE = True  # --no-prefix-cache: a cache-off reference on the same families
@@ -160,7 +163,15 @@ def main():
         used.append(line)
         p = a.work / "fam" / f"{i:04d}.jsonl"
         if not p.exists(): p.write_text(line)
+        elif p.read_text() != line:  # same flags, changed transform or sources: old runs don't apply
+            sys.exit(f"{p} differs from family {fid} as now built; use a fresh --work")
     (a.work / "families.used.jsonl").write_text("".join(used))
+    pinned = PINNED / f"{a.dataset}.jsonl.zst"
+    if a.inherit and a.system == PINNED_SYSTEM and not a.only and pinned.exists():
+        committed = subprocess.run(["zstd", "-dc", str(pinned)], capture_output=True, text=True, check=True).stdout
+        if committed != "".join(used):
+            sys.exit(f"the lengthened families differ from {pinned}: the transform or the "
+                     f"source traces changed. Regenerate that file (see README.md) if the change is intended.")
     (a.work / "index.json").write_text(json.dumps(index, indent=1))
     forks = {}
     for fid, fam in families.items():
