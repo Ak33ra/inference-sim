@@ -39,6 +39,7 @@ type KVBlock struct {
 // FreeKVCacheBlockQueue.num_free_blocks.
 type KVCacheState struct {
 	TotalBlocks     int64              // Total KV blocks available on GPU
+	cachedEvictions int64              // research: cached blocks overwritten (see CachedEvictions)
 	BlockSizeTokens int64              // Tokens per block
 	Blocks          []*KVBlock         // All KV blocks
 	RequestMap      map[string][]int64 // RequestID -> block sequence
@@ -699,6 +700,7 @@ func (kvc *KVCacheState) dropHash(blk *KVBlock) {
 	if blk.Hash == "" {
 		return
 	}
+	kvc.cachedEvictions++
 	if kvc.tailsAt != nil {
 		kvc.dropTails(blk.ID)
 	}
@@ -839,6 +841,10 @@ func (kvc *KVCacheState) uncacheBlock(blk *KVBlock) {
 
 // BlockSize returns the number of tokens per block.
 func (kvc *KVCacheState) BlockSize() int64 { return kvc.BlockSizeTokens }
+
+// CachedEvictions is the number of times a free block still holding cached prefix content was
+// reused for new content (research: research/optrouting-prefix, reported by BLIS_RESEARCH_KV_REPORT).
+func (kvc *KVCacheState) CachedEvictions() int64 { return kvc.cachedEvictions }
 
 // UsedBlocks returns the number of blocks currently in use.
 // Derived from TotalBlocks - FreeBlockCnt (read-only for callers).

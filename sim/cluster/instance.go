@@ -6,6 +6,7 @@ package cluster
 
 import (
 	"fmt"
+	"os"
 	"sort"
 
 	"github.com/inference-sim/inference-sim/sim"
@@ -175,6 +176,22 @@ func (i *InstanceSimulator) Finalize() {
 		i.sim.Metrics.KVThrashOpportunities = counts.Opportunities
 	}
 	i.sim.Metrics.CacheHitRate = i.sim.Metrics.PromptCacheHitRate()
+	i.researchKVReport()
+}
+
+// researchKVReport writes one stderr line per instance when BLIS_RESEARCH_KV_REPORT is set
+// (research-only, branch research/optrouting-prefix): GPU KV blocks, the peak number in use,
+// preemptions, and how many cached blocks were evicted for reuse. Diagnostics only (stderr).
+func (i *InstanceSimulator) researchKVReport() {
+	if os.Getenv("BLIS_RESEARCH_KV_REPORT") == "" {
+		return
+	}
+	evictions := int64(-1)
+	if c, ok := i.sim.KVCache.(interface{ CachedEvictions() int64 }); ok {
+		evictions = c.CachedEvictions()
+	}
+	fmt.Fprintf(os.Stderr, "BLIS_RESEARCH_KV instance=%s total_blocks=%d peak_used_blocks=%d preemptions=%d cached_evictions=%d\n",
+		i.id, i.sim.KVCache.TotalCapacity(), i.sim.Metrics.PeakKVBlocksUsed, i.sim.Metrics.PreemptionCount, evictions)
 }
 
 // QueueDepth returns the number of requests in the wait queue.

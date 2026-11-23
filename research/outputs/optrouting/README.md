@@ -21,6 +21,12 @@ by optimal isolated latency.
 | `data/` | Commit0 results (164 families), produced by `./replicate.sh`. |
 | `data/oolong/` | Oolong results (25 families), produced by `./replicate.sh --dataset oolong`. |
 | `work/`, `work/oolong/` | Scratch and checkpoints (gitignored; safe to delete once the data exists). |
+| `prefix_isolated.py`, `replicate_prefix.sh` | Prefix caching on, lengthened traces, `pc-prefix1-active1` router: see [Prefix caching on](#prefix-caching-on-data-prefix). |
+| `lengthen_prefix.py` | The trace transform `prefix_isolated.py` applies: children inherit the root's context, plus a 16k-token system prompt. |
+| `loaded_prefix.py` | Loaded routing comparison with prefix caching on: Poisson family arrivals onto one cluster. |
+| `data-prefix/`, `data-prefix/oolong/` | Isolated results with prefix caching on; scratch in `work-prefix/` (gitignored). |
+| `data-prefix/traces/` | The lengthened traces those results were run on (zstd JSONL). |
+| `data-prefix/loaded/` | Summaries of the loaded comparison that chose the router. |
 
 Each data directory holds:
 
@@ -121,6 +127,225 @@ These are from `./replicate.sh --dataset oolong` on seeds 42–46, which took 5.
 - **Excess over optimal:** median 1.48% for JSQ (max 9.19%) and 1.54% for least-token (max 5.62%).
   The Oolong children are short, around a second each, so a single placement decision is likely a
   larger share of each fork than it is in commit0.
+
+## Prefix caching on (`data-prefix/`)
+
+`data-prefix/` is the prefix-caching counterpart of `data/`: each family's root end-to-end latency
+when it runs alone on the same 8 replicas, with `enable_prefix_caching: true`. It is the
+denominator for root slowdown in prefix-caching experiments. Three things differ from `data/`:
+
+- **Lengthened traces.** The families are transformed so that prefix caching matters (see
+  [below](#lengthened-traces)), and three Oolong families are dropped.
+- **A router, not an optimum.** With prefix caching, a child routed to the replica that holds its
+  parent's prefix can beat its own solo time on an idle GPU, so the lower bound in
+  [Method](#method) no longer holds and no optimum is searched for. The reference is the
+  `pc-prefix1-active1` router, chosen as described [below](#router).
+- **Per-run isolation.** Each (family, seed) is its own BLIS run, so every family starts with an
+  empty KV cache and an empty router prefix index. Seeds are 42–46.
+
+### Lengthened traces
+
+On the recorded traces, prefix caching barely changes latency. A commit0 child shares about 640
+tokens with its siblings and one block with the root; an Oolong child shares a ~400-token template
+and then reads its own document. On 11 sample families the best router with caching on was only
+4% (commit0) and 5% (Oolong) faster than JSQ with caching off.
+
+`lengthen_prefix.py` changes only `in` and `hash_ids`; ids, timings, outputs and the fork
+structure stay as recorded:
+
+- **Inherit** (`--inherit`, on by default): every request of a child session starts with the
+  root's prompt at the spawn request, followed by the child's own blocks. Blocks the request
+  already shares with that prompt (commit0 children repeat the root's first block) aren't
+  repeated. A few commit0 children compact their context mid-session and restart with fresh
+  blocks; they keep the inherited context at the head. Over the datasets a child inherits a median
+  of 18.9k tokens in commit0 (p90 36.9k) and 14.9k in Oolong (p90 60.2k). The root's output at the
+  spawn is not included.
+- **System prompt** (`--system 16384`, the default): every request of a family, root and
+  children, starts with 16,384 tokens of a system prompt. Each family has its own, so families
+  never share cache content.
+- **Drop**: a family with any request whose prompt plus output exceeds the template's
+  `max_model_len` (131,072) is dropped, since BLIS fails such a request. That removes three Oolong
+  families, `trec_coarse-L4096k-q22000227` s0 and s2 and `trec_coarse-L512k-q19000255` s1, and
+  no commit0 family. `summary.json` lists them.
+
+commit0's prompt tokens grow from 667 M to 2.58 G. With these traces, the best router on the 11
+sample families is 20% (commit0) and 17% (Oolong) faster than cache-off JSQ.
+`--no-inherit --system 0` runs the traces as recorded.
+
+**The lengthened traces are committed** as `data-prefix/traces/commit0.jsonl.zst` (164 families)
+and `data-prefix/traces/oolong.jsonl.zst` (22 families). Use them directly as the input of other
+prefix-caching experiments: they are weka-dag JSONL, one family per line, and each family keeps
+its recorded id.
+
+| File | sha256 of the decompressed JSONL |
+| --- | --- |
+| `commit0.jsonl.zst` | `10f6678057d8036e88dd3fe2dab71627bf85aac214c727177fa97878f68cd9a5` |
+| `oolong.jsonl.zst` | `a5dfa9df059e02c9f9a2e118b8164c3efc4d6d3ebdd21e4c22f30de572500c0b` |
+
+They are derived from the source traces in this repo:
+- `traces/commit0-fanout-buckets/*/traces.jsonl.zst`, filtered to ids starting `commit0`.
+- `natural-oolong-fanout.jsonl.zst`, whose sha256 is
+  `d028b68214415f1b48262482dbad4e9f1116383950045535ef3238a3e1491de2`.
+
+They are exactly the `WORK/families.used.jsonl` that `prefix_isolated.py` writes with the default
+transform, compressed with `zstd -19`. A default run on a whole dataset checks this and refuses to
+continue if the two differ. If you change the transform or the source traces on purpose,
+regenerate them:
+
+```bash
+rm -rf work-prefix/isolated/commit0         # its runs were made from the old families
+./replicate_prefix.sh --dataset commit0   # refused, after writing work-prefix/isolated/commit0/families.used.jsonl
+zstd -19 -f work-prefix/isolated/commit0/families.used.jsonl -o data-prefix/traces/commit0.jsonl.zst
+./replicate_prefix.sh --dataset commit0   # now runs
+```
+
+The check runs before any simulation, so a refused run costs seconds. Check a copy with
+`zstd -dc data-prefix/traces/commit0.jsonl.zst | sha256sum`.
+
+### Router
+
+`research/configs/routers/pc-prefix1-active1.yaml` scores replicas with the prefix-cache scorer
+and the active-request scorer at weight 1 each, then picks the maximum. The active-request
+scorer uses the router's own in-flight request counts, which are current at every decision. JSQ
+(`jsq.yaml`) is the active-request scorer alone, so the two differ only by prefix affinity.
+
+It was chosen in two steps, both on the lengthened traces.
+
+**Isolated, 11 families, 17 routers, 5 seeds** (6 commit0 families, one from each of `w00-04`,
+`w05-09`, `w10-14`, `w20-24`, `w25-29` and `w30-34`, and 5 Oolong families). This is the geometric
+mean of root latency against cache-off JSQ:
+
+| Router | commit0 | Oolong |
+| --- | --- | --- |
+| `pc-prefix1-active1`, `-active2`, `-active4`, `inflight-load` | −19.7% to −19.9% | −17.0% to −17.1% |
+| `jsq` | −18.8% | −13.6% |
+| BLIS default | +14.7% | +25.2% |
+| `pc-prefix2-active1`, `pc-prefix4-active1` | +14.7% | +4.8%, +34.1% |
+
+The default router (queue 2, KV-cache-utilization 2, prefix-cache 3) packs each commit0 family
+onto one replica. Its children all fit in the running batch, so the queue scorer sees no waiting
+requests and prefix affinity wins. Weighting prefix affinity at twice the active-request count or
+more does the same once the prefixes are long. Of the router configs in this table, only
+`pc-prefix1-active1.yaml` is kept. The `-active2`/`-active4` and `prefix2`/`prefix4` variants
+differ only in the two weights, and `inflight-load` is `examples/llm-d/inflight-load.yaml`.
+
+**Loaded.** `loaded_prefix.py` replays a Poisson stream of families onto one 8-replica cluster:
+- **commit0:** all 164 families.
+- **Oolong:** the 22 families × 10 copies.
+
+Slowdown is loaded root latency divided by the family's `data-prefix/` latency. The first and
+last 10% of arrivals are excluded. Mean slowdown, with the prompt cache hit rate in brackets:
+
+| Families/s | commit0 JSQ | commit0 `pc-prefix1-active1` | Families/s | Oolong JSQ | Oolong `pc-prefix1-active1` |
+| --- | --- | --- | --- | --- | --- |
+| 0.0175 | 1.03 (0.91) | 1.02 (0.97) | 0.05 | 1.18 (0.59) | 1.08 (0.66) |
+| 0.07 | 1.16 (0.90) | 1.12 (0.96) | 0.1 | 1.38 (0.59) | 1.27 (0.66) |
+| 0.14 | 1.89 (0.81) | 1.36 (0.98) | 0.2 | 2.23 (0.58) | 1.93 (0.68) |
+| 0.2 | 2.69 (0.77) | 1.66 (0.98) | 0.3 | 5.03 (0.55) | 3.49 (0.69) |
+
+`pc-prefix1-active1` has the lowest mean slowdown at every load in both datasets.
+`pc-prefix1-active2` and `inflight-load` are within 3% of it below saturation, which covers every
+commit0 load and Oolong up to 0.2 families/s.
+
+- **Why JSQ falls behind under load:** it spreads every family over all replicas, so each replica
+  holds every family's prefixes. As families accumulate, those prefixes are evicted and
+  recomputed. On commit0, JSQ evicts 2.5–11× more cached blocks than `pc-prefix1-active1`, with no
+  preemptions.
+- **Oolong saturates from 0.6 families/s** for every router.
+- **The full sweep** (6 routers, including the default and cache-off JSQ, at every load) is in
+  `data-prefix/loaded/{commit0,oolong}_summary.csv`.
+
+### Files
+
+`data-prefix/` (commit0) and `data-prefix/oolong/` hold:
+
+| File | What it is |
+| --- | --- |
+| `root_e2e.csv` | One row per family: root latency (median/min/max over seeds), prompt cache hit rate, placement, and the KV footprint. |
+| `forks.csv` | One row per fork: fork makespan (median/min/max), and how many replicas its children's first requests used. |
+| `kv.csv` | One row per (family, seed, replica): GPU KV blocks, peak blocks in use, preemptions, cached blocks evicted. |
+| `summary.json` | The setup (router, transform, `max_model_len`), dropped families, families whose KV cache filled, preempted or evicted, and per-bucket medians. |
+
+`data-prefix/traces/` holds the lengthened input traces, `commit0.jsonl.zst` and
+`oolong.jsonl.zst` (see [Lengthened traces](#lengthened-traces)).
+
+`data-prefix/loaded/` holds the loaded sweep's `summary.csv` per dataset:
+- **Latency:** mean, median, p90 and max slowdown, and mean root latency.
+- **Cache:** hit rate and cached-block evictions.
+- **KV:** preemptions and peak KV in use.
+
+Its slowdowns use the `data-prefix/` latencies.
+
+The KV columns:
+
+- `kv_peak_used_*`: the peak number of blocks held by running requests. Blocks that are free but
+  still cached don't count, so this is vLLM's `kv_cache_usage_perc`.
+- `kv_full`: the peak reached 99.9% of the replica's 81,191 blocks (1.30 M tokens).
+- `cached_evictions_max`: the number of blocks still holding cached prefix content that were
+  reused for new content, summed over replicas, maximum over seeds. In a loaded run this is
+  cumulative and includes content of families that have finished.
+
+These figures come from a research-only stderr line that BLIS prints when
+`BLIS_RESEARCH_KV_REPORT` is set (`researchKVReport` in `sim/cluster/instance.go`, and
+`CachedEvictions` in `sim/kv/cache.go`). Stdout is unchanged. `prefix_isolated.py` and
+`loaded_prefix.py` set the variable and require the line.
+
+### Results
+
+The run took 3 minutes (commit0) and under 1 minute (Oolong), with 60 and 30 parallel runs on a
+224-core machine:
+
+- **KV capacity:** no family fills a replica, preempts or evicts cached content on any seed. The
+  highest peak in use is 12% (commit0, the `w65-69` family) and 20% (Oolong).
+- **Placement:**
+  - **Wide forks:** every fork with 8 or more children spreads them over all 8 replicas (46 in
+    commit0, 29 in Oolong).
+  - **Narrow families:** 74 of the 153 commit0 families with children run on a single replica;
+    each of them spawns only one child at a time. Oolong families use a median of 8 replicas.
+- **Cache hit rate:** median 97% (commit0) and 60% (Oolong).
+- **Determinism across seeds:** 127 of 164 commit0 families have the same root latency on every
+  seed, and the largest spread is 2.5 s. Oolong's largest is 4.3 s.
+
+### Replicating `data-prefix/`
+
+The requirements are those of [Replicating](#replicating), plus this branch's BLIS with the KV
+report:
+
+```bash
+cd research/outputs/optrouting
+./replicate_prefix.sh                     # commit0 → data-prefix/
+./replicate_prefix.sh --dataset oolong    # oolong → data-prefix/oolong/
+./replicate_prefix.sh --router default --no-inherit --system 0 --work /tmp/w --out /tmp/d  # as recorded, BLIS default router
+```
+
+Options are listed by `python3 prefix_isolated.py --help`:
+
+- **`--router`:** `default` selects BLIS's built-in router.
+- **`--inherit`/`--no-inherit` and `--system`:** the transform.
+- **`--no-prefix-cache`:** a cache-off reference.
+- **`--seeds`, `--jobs` and `--only`:** as in `optimal_isolated.py`.
+
+Finished runs are kept in `WORK/runs/` (default `work-prefix/isolated/<dataset>/`), and rerunning
+resumes. `WORK/setup.json` records the router and transform, and a rerun with a different setup
+is refused. `WORK/families.used.jsonl` holds the families as run. With the default transform on a
+whole dataset, it must match `data-prefix/traces/<dataset>.jsonl.zst`.
+
+The loaded comparison reads the committed traces and isolated latencies, so it doesn't need the
+isolated runs first:
+
+```bash
+R=../../configs/routers
+python3 loaded_prefix.py --dataset commit0 --families data-prefix/traces/commit0.jsonl.zst \
+  --isolated data-prefix/root_e2e.csv --work work-prefix/loaded/commit0 \
+  --rates 0.0175 0.035 0.07 0.1 0.14 0.2 --router jsq=$R/jsq.yaml --router pc-prefix1-active1=$R/pc-prefix1-active1.yaml
+python3 loaded_prefix.py --dataset oolong --families data-prefix/traces/oolong.jsonl.zst \
+  --isolated data-prefix/oolong/root_e2e.csv --work work-prefix/loaded/oolong --copies 10 \
+  --rates 0.05 0.1 0.15 0.2 0.3 --router jsq=$R/jsq.yaml --router pc-prefix1-active1=$R/pc-prefix1-active1.yaml
+```
+
+Add `--router NAME=nocache:CONFIG` for a cache-off reference and `--router NAME=default` for BLIS's
+built-in router. With 24 runs in parallel (`--jobs`), a commit0 batch took about 17 minutes and an
+Oolong batch about 8.
 
 ## Replicating
 
