@@ -42,6 +42,7 @@ type Corpus struct {
 
 type family struct {
 	id       string
+	sloClass string // research: objective sent with each of the family's requests
 	originMs int64
 	root     int
 	sessions []int
@@ -65,6 +66,7 @@ type request struct {
 	output      int
 	model       string
 	stream      bool
+	sloClass    string // research: this request's objective; empty sends the family's
 	blocks      []sim.TokenID
 	suffixToken sim.TokenID
 	outputToken sim.TokenID

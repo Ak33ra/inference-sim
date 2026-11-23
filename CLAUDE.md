@@ -155,6 +155,10 @@ Pick the template that matches your situation, reproduce its structure, and appl
 
 Analyzes completed runs (distinct from the real-time flow-control detector). Package `sim/saturation/`; streaming detectors `composite`, `threshold`, `backlog-drift`, `peak-rate`, each with a false-alarm calibration knob. CLI (on `run`, `replay`, `observe`): `--detectors <name|comma-list|all>`, `--saturation-config <yaml>`, `--saturation-report <path>` (writes `{"final":{...},"trace":[...]}`), `--saturation-final-window <duration>`. run→replay is byte-identical (INV-13). Full mechanism, tuning knobs, and migration from the pre-#1516 flags: `docs/contributing/saturation-analyzer-extension.md`.
 
+## Research Experiments
+
+- Loaded routing comparison against JSQ (commit0, 8 × B200, prefix caching off, Poisson load calibrated to a 2× JSQ mean root slowdown): setup and harness in `ROUTING_EXPERIMENT_NOPREFIX.md`.
+
 ## File Organization
 
 For the full annotated file tree, see `docs/reference/project-structure.md`.

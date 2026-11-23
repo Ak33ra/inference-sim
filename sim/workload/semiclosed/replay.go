@@ -123,7 +123,11 @@ func (x *Replay) schedule(i int, due int64) *sim.Request {
 	r := x.corpus.requests[i]
 	s := &x.states[i]
 	s.state, s.arrivalUs = Scheduled, due
-	s.request = &sim.Request{ID: r.id, ArrivalTime: due}
+	class := r.sloClass
+	if class == "" {
+		class = x.corpus.families[x.corpus.sessions[r.session].family].sloClass
+	}
+	s.request = &sim.Request{ID: r.id, ArrivalTime: due, SLOClass: class}
 	return s.request
 }
 

@@ -192,3 +192,25 @@ func TestDAGCompressedInput(t *testing.T) {
 		t.Fatal("truncated compressed input accepted")
 	}
 }
+
+// Research: a family's slo_class is every request's objective unless a request sets its own.
+func TestDAGSLOClassFamilyAndRequestOverride(t *testing.T) {
+	data := strings.Replace(forkDAG, `"hash_id_scope":"local",`, `"hash_id_scope":"local","slo_class":"fam",`, 1)
+	data = strings.Replace(data, `{"req_id":1,`, `{"req_id":1,"slo_class":"own",`, 1)
+	x, err := NewReplay(loadDAGTest(t, data), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := x.Start()[0]
+	if root.SLOClass != "fam" {
+		t.Fatalf("root objective %q, want the family's", root.SLOClass)
+	}
+	admit(t, x, root)
+	children := complete(x, root, 10_000_000)
+	if got := findRequest(t, children, "f/1").SLOClass; got != "own" {
+		t.Fatalf("overriding request objective %q, want own", got)
+	}
+	if got := findRequest(t, children, "f/2").SLOClass; got != "fam" {
+		t.Fatalf("other child objective %q, want the family's", got)
+	}
+}

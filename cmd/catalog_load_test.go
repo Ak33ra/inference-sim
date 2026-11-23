@@ -239,7 +239,7 @@ func TestCatalogStrictLoad_StrictRules(t *testing.T) {
 			wantFile:    catalogModelEntryFile,
 			wantPhrases: []string{"licence"},
 		},
-			{
+		{
 			name: "unknown key in a replay workload",
 			mutate: func(t *testing.T, root string) {
 				body := fixtureCatalogFile(filepath.Join(catalogWorkloadsSubdir, "agentx-mvp.yaml"))
@@ -259,7 +259,7 @@ func TestCatalogStrictLoad_StrictRules(t *testing.T) {
 			wantFile:    "agentx-mvp.yaml",
 			wantPhrases: []string{"replay workload is not valid", "benchmark_duration"},
 		},
-	{
+		{
 			name: "unknown key in hardware entry",
 			mutate: func(t *testing.T, root string) {
 				writeCatalogFile(t, filepath.Join(root, catalogHardwareSubdir, "h100"+catalogYAMLExt),

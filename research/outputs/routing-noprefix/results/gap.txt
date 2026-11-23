@@ -1,0 +1,16 @@
+gap 8 split 0.25 seed 42 | med/mean/p99 1.935/1.991/3.350 | mean vs JSQ -2.6%, vs hard -7.3% (hard 2.146) | p99 vs JSQ -9.1% | S -20.2% L +4.6% vs JSQ | active inst0-1/inst2-7 5.8/11.8 | L on inst0-1 12.8% of L requests
+gap 8 split 0.6 seed 42 | med/mean/p99 2.016/2.044/3.560 | mean vs JSQ -0.0%, vs hard -0.0% (hard 2.044) | p99 vs JSQ -3.4% | S -0.8% L +1.5% vs JSQ | active inst0-1/inst2-7 9.3/10.1 | L on inst0-1 0.2% of L requests
+gap 0 split 0.25 seed 42 | med/mean/p99 2.020/2.046/3.816 | mean vs JSQ +0.1%, vs hard -4.7% (hard 2.146) | p99 vs JSQ +3.6% | S +0.4% L -0.0% vs JSQ | active inst0-1/inst2-7 9.8/9.8 | L on inst0-1 24.5% of L requests
+gap 4 split 0.25 seed 42 | med/mean/p99 2.004/2.009/3.497 | mean vs JSQ -1.7%, vs hard -6.4% (hard 2.146) | p99 vs JSQ -5.1% | S -9.9% L +1.6% vs JSQ | active inst0-1/inst2-7 7.7/10.7 | L on inst0-1 16.1% of L requests
+gap 0 split 0.6 seed 42 | med/mean/p99 1.993/2.039/3.613 | mean vs JSQ -0.3%, vs hard -0.2% (hard 2.044) | p99 vs JSQ -2.0% | S -0.3% L -0.1% vs JSQ | active inst0-1/inst2-7 9.8/9.8 | L on inst0-1 25.2% of L requests
+gap 6 split 0.4 seed 42 | med/mean/p99 1.980/1.994/3.510 | mean vs JSQ -2.5%, vs hard +1.0% (hard 1.974) | p99 vs JSQ -4.7% | S -8.7% L +2.8% vs JSQ | active inst0-1/inst2-7 7.7/10.8 | L on inst0-1 7.3% of L requests
+gap 0 split 0.4 seed 42 | med/mean/p99 1.987/2.035/3.609 | mean vs JSQ -0.5%, vs hard +3.1% (hard 1.974) | p99 vs JSQ -2.1% | S -1.0% L -0.0% vs JSQ | active inst0-1/inst2-7 9.8/9.8 | L on inst0-1 25.1% of L requests
+gap 2 split 0.25 seed 42 | med/mean/p99 1.990/2.038/3.667 | mean vs JSQ -0.3%, vs hard -5.1% (hard 2.146) | p99 vs JSQ -0.5% | S -2.3% L +0.5% vs JSQ | active inst0-1/inst2-7 8.9/10.2 | L on inst0-1 19.0% of L requests
+gap 4 split 0.6 seed 42 | med/mean/p99 1.999/2.044/3.648 | mean vs JSQ -0.0%, vs hard +0.0% (hard 2.044) | p99 vs JSQ -1.0% | S -0.5% L +0.9% vs JSQ | active inst0-1/inst2-7 9.4/10.0 | L on inst0-1 1.3% of L requests
+gap 6 split 0.6 seed 42 | med/mean/p99 1.998/2.044/3.531 | mean vs JSQ -0.0%, vs hard +0.0% (hard 2.044) | p99 vs JSQ -4.2% | S -0.7% L +1.3% vs JSQ | active inst0-1/inst2-7 9.3/10.1 | L on inst0-1 0.6% of L requests
+gap 2 split 0.4 seed 42 | med/mean/p99 1.979/2.033/3.604 | mean vs JSQ -0.5%, vs hard +3.0% (hard 1.974) | p99 vs JSQ -2.2% | S -1.6% L +0.3% vs JSQ | active inst0-1/inst2-7 9.1/10.1 | L on inst0-1 13.4% of L requests
+gap 6 split 0.25 seed 42 | med/mean/p99 1.978/1.991/3.347 | mean vs JSQ -2.6%, vs hard -7.2% (hard 2.146) | p99 vs JSQ -9.2% | S -16.3% L +3.0% vs JSQ | active inst0-1/inst2-7 6.7/11.3 | L on inst0-1 14.8% of L requests
+gap 8 split 0.4 seed 42 | med/mean/p99 1.930/1.973/3.444 | mean vs JSQ -3.5%, vs hard -0.0% (hard 1.974) | p99 vs JSQ -6.6% | S -12.4% L +3.9% vs JSQ | active inst0-1/inst2-7 7.2/11.1 | L on inst0-1 5.9% of L requests
+gap 4 split 0.4 seed 42 | med/mean/p99 1.960/2.021/3.572 | mean vs JSQ -1.2%, vs hard +2.4% (hard 1.974) | p99 vs JSQ -3.1% | S -4.0% L +1.2% vs JSQ | active inst0-1/inst2-7 8.3/10.5 | L on inst0-1 9.4% of L requests
+gap 2 split 0.6 seed 42 | med/mean/p99 2.005/2.051/3.767 | mean vs JSQ +0.3%, vs hard +0.4% (hard 2.044) | p99 vs JSQ +2.2% | S +0.4% L +0.2% vs JSQ | active inst0-1/inst2-7 9.5/10.0 | L on inst0-1 5.5% of L requests
+ALL DONE gap

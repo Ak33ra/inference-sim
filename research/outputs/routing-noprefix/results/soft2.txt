@@ -1,0 +1,134 @@
+pen-w16-s60 | mean 1.826 vs JSQ -10.7%, vs hard -10.7% (hard 2.044) | med 1.729 p99 3.212 (p99 vs JSQ -12.8%) | S -25.0% L +16.6% vs JSQ | overlap S/L 0.73
+tier3-45-55-w16 | mean 1.830 vs JSQ -10.5%, vs hard -6.1% (hard 1.948) | med 1.673 p99 3.773 (p99 vs JSQ +2.4%) | P1 -37.3% P2 -19.9% P3 +26.3% vs JSQ | overlap P1/P3 0.88
+pen-w8-s50 | mean 1.866 vs JSQ -8.7%, vs hard -7.9% (hard 2.027) | med 1.779 p99 3.177 (p99 vs JSQ -13.8%) | S -24.4% L +11.2% vs JSQ | overlap S/L 0.76
+size-mar-a1-w4 | mean 1.781 vs JSQ -12.9%, vs hard -9.7% (hard 1.974) | med 1.784 p99 2.753 (p99 vs JSQ -25.3%) | S -28.6% L +0.3% vs JSQ | overlap S/L 0.90
+pen-w32-s70 | mean 1.792 vs JSQ -12.3%, hard n/a | med 1.707 p99 3.469 (p99 vs JSQ -5.9%) | S -26.6% L +29.0% vs JSQ | overlap S/L 0.20
+pen-w128-s40 | mean 1.873 vs JSQ -8.4%, vs hard -5.1% (hard 1.974) | med 1.814 p99 3.165 (p99 vs JSQ -14.1%) | S -30.6% L +10.3% vs JSQ | overlap S/L 0.81
+tier3-40-60-w16 | mean 1.774 vs JSQ -13.2%, vs hard -9.3% (hard 1.955) | med 1.670 p99 3.416 (p99 vs JSQ -7.3%) | P1 -38.8% P2 -18.2% P3 +23.4% vs JSQ | overlap P1/P3 0.76
+pen-w8-s70 | mean 1.851 vs JSQ -9.5%, hard n/a | med 1.804 p99 3.013 (p99 vs JSQ -18.2%) | S -18.5% L +16.6% vs JSQ | overlap S/L 0.60
+tier3-35-55-w16 | mean 1.811 vs JSQ -11.4%, vs hard -7.1% (hard 1.949) | med 1.711 p99 3.636 (p99 vs JSQ -1.3%) | P1 -40.0% P2 -18.6% P3 +22.0% vs JSQ | overlap P1/P3 0.85
+size-rel-a1-w1 | mean 1.862 vs JSQ -8.9%, vs hard -5.7% (hard 1.974) | med 1.833 p99 3.075 (p99 vs JSQ -16.6%) | S -21.0% L +1.2% vs JSQ | overlap S/L 0.95
+tier3-45-55-w4 | mean 1.837 vs JSQ -10.2%, vs hard -5.7% (hard 1.948) | med 1.756 p99 3.396 (p99 vs JSQ -7.9%) | P1 -28.6% P2 -16.7% P3 +15.1% vs JSQ | overlap P1/P3 0.65
+size-rel-a0.5-w4 | mean 1.867 vs JSQ -8.7%, vs hard -5.4% (hard 1.974) | med 1.863 p99 3.021 (p99 vs JSQ -18.0%) | S -19.8% L +0.7% vs JSQ | overlap S/L 0.97
+pen-w32-s60 | mean 1.808 vs JSQ -11.5%, vs hard -11.5% (hard 2.044) | med 1.711 p99 3.299 (p99 vs JSQ -10.5%) | S -27.7% L +19.2% vs JSQ | overlap S/L 0.36
+tier3-35-55-w4 | mean 1.824 vs JSQ -10.8%, vs hard -6.4% (hard 1.949) | med 1.764 p99 3.237 (p99 vs JSQ -12.2%) | P1 -31.6% P2 -14.5% P3 +12.8% vs JSQ | overlap P1/P3 0.79
+size-rel-a0.5-w16 | mean 1.869 vs JSQ -8.6%, vs hard -5.3% (hard 1.974) | med 1.840 p99 3.253 (p99 vs JSQ -11.7%) | S -22.3% L +2.8% vs JSQ | overlap S/L 0.99
+pen-w32-s50 | mean 1.862 vs JSQ -8.9%, vs hard -8.1% (hard 2.027) | med 1.723 p99 3.358 (p99 vs JSQ -8.9%) | S -28.4% L +15.7% vs JSQ | overlap S/L 0.70
+size-mar-a0.5-w4 | mean 1.944 vs JSQ -4.9%, vs hard -1.5% (hard 1.974) | med 1.933 p99 3.266 (p99 vs JSQ -11.4%) | S -10.9% L +0.1% vs JSQ | overlap S/L 0.98
+pen-w32-s80 | mean 1.789 vs JSQ -12.5%, hard n/a | med 1.709 p99 3.077 (p99 vs JSQ -16.5%) | S -18.7% L +20.1% vs JSQ | overlap S/L 0.14
+size-rel-a1-w4 | mean 1.816 vs JSQ -11.2%, vs hard -8.0% (hard 1.974) | med 1.797 p99 2.877 (p99 vs JSQ -21.9%) | S -28.4% L +3.3% vs JSQ | overlap S/L 1.00
+size-mar-a1-w1 | mean 1.810 vs JSQ -11.4%, vs hard -8.3% (hard 1.974) | med 1.802 p99 2.836 (p99 vs JSQ -23.0%) | S -24.5% L -0.5% vs JSQ | overlap S/L 0.92
+size-rel-a0.5-w1 | mean 1.954 vs JSQ -4.4%, vs hard -1.0% (hard 1.974) | med 1.953 p99 3.294 (p99 vs JSQ -10.6%) | S -9.5% L -0.1% vs JSQ | overlap S/L 0.89
+pen-w8-s80 | mean 1.855 vs JSQ -9.3%, hard n/a | med 1.810 p99 3.129 (p99 vs JSQ -15.1%) | S -14.1% L +15.9% vs JSQ | overlap S/L 0.51
+pen-w128-s25 | mean 1.891 vs JSQ -7.5%, vs hard -11.9% (hard 2.146) | med 1.797 p99 3.270 (p99 vs JSQ -11.3%) | S -37.5% L +4.9% vs JSQ | overlap S/L 0.91
+pen-w32-s40 | mean 1.868 vs JSQ -8.6%, vs hard -5.3% (hard 1.974) | med 1.814 p99 3.169 (p99 vs JSQ -14.0%) | S -31.0% L +10.2% vs JSQ | overlap S/L 0.80
+sw-ctrl-w8-s40 | mean 1.875 vs JSQ -8.3%, vs hard -5.0% (hard 1.974) | med 1.813 p99 3.116 (p99 vs JSQ -15.4%) | S -28.1% L +8.3% vs JSQ | overlap S/L 0.90
+CONTROL sw-ctrl-w8-s40: identical to penalty-8-s40-r0.223837 (189 families)
+pen-w128-s60 | mean 1.812 vs JSQ -11.4%, vs hard -11.4% (hard 2.044) | med 1.687 p99 3.441 (p99 vs JSQ -6.6%) | S -30.0% L +24.1% vs JSQ | overlap S/L 0.59
+size-mar-a0.5-w1 | mean 1.963 vs JSQ -4.0%, vs hard -0.5% (hard 1.974) | med 1.953 p99 3.365 (p99 vs JSQ -8.7%) | S -8.2% L -0.5% vs JSQ | overlap S/L 0.98
+tier3-40-60-w4 | mean 1.809 vs JSQ -11.5%, vs hard -7.5% (hard 1.955) | med 1.783 p99 3.181 (p99 vs JSQ -13.7%) | P1 -29.1% P2 -12.7% P3 +12.4% vs JSQ | overlap P1/P3 0.81
+size-rel-a1-w16 | mean 1.818 vs JSQ -11.1%, vs hard -7.9% (hard 1.974) | med 1.800 p99 2.992 (p99 vs JSQ -18.8%) | S -31.7% L +6.2% vs JSQ | overlap S/L 0.99
+jsq-wt | mean 2.044 vs JSQ +0.0%, hard n/a | med 1.986 p99 3.685 (p99 vs JSQ +0.0%) | S +0.0% L +0.0% vs JSQ | overlap S/L 1.00
+CONTROL jsq-wt: identical to jsq-r0.223837 (189 families)
+pen-w16-s40 | mean 1.871 vs JSQ -8.5%, vs hard -5.2% (hard 1.974) | med 1.807 p99 3.178 (p99 vs JSQ -13.8%) | S -29.9% L +9.5% vs JSQ | overlap S/L 0.89
+pen-w32-s25 | mean 1.891 vs JSQ -7.5%, vs hard -11.9% (hard 2.146) | med 1.773 p99 3.282 (p99 vs JSQ -10.9%) | S -38.0% L +5.0% vs JSQ | overlap S/L 0.96
+pen-w16-s25 | mean 1.888 vs JSQ -7.6%, vs hard -12.0% (hard 2.146) | med 1.776 p99 3.184 (p99 vs JSQ -13.6%) | S -39.1% L +5.3% vs JSQ | overlap S/L 0.95
+ALL DONE ctrl A B C D
+size-rel-a1-w4 seed 45 | mean 1.758 vs JSQ -11.2%, vs hard -6.3% (hard 1.876) | med 1.747 p99 2.729 (p99 vs JSQ -18.7%) | S -27.1% L +3.6% vs JSQ | overlap S/L 0.99
+pen-w32-s70 seed 46 | mean 1.922 vs JSQ -17.5%, hard n/a | med 1.796 p99 3.411 (p99 vs JSQ -25.1%) | S -29.0% L +20.8% vs JSQ | overlap S/L 0.31
+tier3-40-60-w16 seed 46 | mean 1.921 vs JSQ -17.6%, vs hard -9.4% (hard 2.120) | med 1.757 p99 3.966 (p99 vs JSQ -12.9%) | P1 -42.8% P2 -19.8% P3 +20.5% vs JSQ | overlap P1/P3 0.93
+tier3-35-55-w4 seed 46 | mean 2.000 vs JSQ -14.2%, vs hard -7.9% (hard 2.172) | med 1.935 p99 3.441 (p99 vs JSQ -24.4%) | P1 -33.9% P2 -17.3% P3 +10.0% vs JSQ | overlap P1/P3 0.74
+pen-w32-s70 seed 44 | mean 1.820 vs JSQ -14.5%, hard n/a | med 1.690 p99 3.199 (p99 vs JSQ -28.2%) | S -26.3% L +19.4% vs JSQ | overlap S/L 0.53
+tier3-40-60-w4 seed 46 | mean 2.006 vs JSQ -13.9%, vs hard -5.4% (hard 2.120) | med 1.931 p99 3.366 (p99 vs JSQ -26.1%) | P1 -31.3% P2 -12.8% P3 +10.7% vs JSQ | overlap P1/P3 0.66
+tier3-40-60-w4 seed 43 | mean 1.941 vs JSQ -13.3%, vs hard -3.8% (hard 2.017) | med 1.769 p99 3.496 (p99 vs JSQ -30.5%) | P1 -33.4% P2 -12.5% P3 +9.2% vs JSQ | overlap P1/P3 0.84
+size-rel-a1-w4 seed 43 | mean 1.972 vs JSQ -11.9%, vs hard -3.3% (hard 2.040) | med 1.779 p99 3.451 (p99 vs JSQ -31.4%) | S -31.5% L +1.5% vs JSQ | overlap S/L 0.99
+tier3-45-55-w4 seed 45 | mean 1.765 vs JSQ -10.9%, vs hard -5.8% (hard 1.873) | med 1.658 p99 2.975 (p99 vs JSQ -11.4%) | P1 -27.5% P2 -15.1% P3 +13.5% vs JSQ | overlap P1/P3 0.88
+tier3-40-60-w16 seed 45 | mean 1.722 vs JSQ -13.0%, vs hard -5.2% (hard 1.816) | med 1.573 p99 3.377 (p99 vs JSQ +0.6%) | P1 -37.1% P2 -16.7% P3 +24.0% vs JSQ | overlap P1/P3 0.91
+tier3-45-55-w16 seed 43 | mean 1.898 vs JSQ -15.2%, vs hard -8.2% (hard 2.067) | med 1.654 p99 3.891 (p99 vs JSQ -22.6%) | P1 -41.2% P2 -23.5% P3 +17.2% vs JSQ | overlap P1/P3 0.70
+size-mar-a1-w1 seed 44 | mean 1.893 vs JSQ -11.1%, vs hard -6.1% (hard 2.016) | med 1.846 p99 3.042 (p99 vs JSQ -31.7%) | S -22.7% L -1.2% vs JSQ | overlap S/L 0.76
+size-mar-a1-w1 seed 43 | mean 1.985 vs JSQ -11.3%, vs hard -2.7% (hard 2.040) | med 1.846 p99 3.613 (p99 vs JSQ -28.2%) | S -25.5% L -1.6% vs JSQ | overlap S/L 0.82
+size-rel-a1-w4 seed 46 | mean 2.035 vs JSQ -12.7%, vs hard -6.6% (hard 2.177) | med 2.031 p99 3.413 (p99 vs JSQ -25.0%) | S -29.4% L +2.2% vs JSQ | overlap S/L 1.00
+pen-w32-s70 seed 45 | mean 1.816 vs JSQ -8.3%, hard n/a | med 1.737 p99 3.214 (p99 vs JSQ -4.3%) | S -16.7% L +20.7% vs JSQ | overlap S/L 0.82
+tier3-45-55-w16 seed 46 | mean 1.951 vs JSQ -16.3%, vs hard -9.5% (hard 2.155) | med 1.687 p99 4.041 (p99 vs JSQ -11.2%) | P1 -42.3% P2 -22.8% P3 +23.0% vs JSQ | overlap P1/P3 0.75
+tier3-35-55-w16 seed 43 | mean 1.901 vs JSQ -15.0%, vs hard -7.3% (hard 2.050) | med 1.721 p99 3.725 (p99 vs JSQ -25.9%) | P1 -43.3% P2 -24.1% P3 +14.2% vs JSQ | overlap P1/P3 0.68
+tier3-35-55-w4 seed 43 | mean 1.946 vs JSQ -13.0%, vs hard -5.1% (hard 2.050) | med 1.763 p99 3.568 (p99 vs JSQ -29.1%) | P1 -34.8% P2 -17.2% P3 +7.8% vs JSQ | overlap P1/P3 0.89
+tier3-35-55-w16 seed 44 | mean 1.845 vs JSQ -13.3%, vs hard -4.6% (hard 1.934) | med 1.648 p99 3.962 (p99 vs JSQ -11.1%) | P1 -43.9% P2 -24.8% P3 +24.1% vs JSQ | overlap P1/P3 0.80
+size-mar-a1-w1 seed 45 | mean 1.765 vs JSQ -10.9%, vs hard -5.9% (hard 1.876) | med 1.781 p99 2.665 (p99 vs JSQ -20.6%) | S -22.0% L -0.5% vs JSQ | overlap S/L 0.93
+tier3-40-60-w16 seed 43 | mean 1.906 vs JSQ -14.8%, vs hard -5.5% (hard 2.017) | med 1.771 p99 3.733 (p99 vs JSQ -25.8%) | P1 -40.9% P2 -15.8% P3 +15.5% vs JSQ | overlap P1/P3 0.73
+size-rel-a1-w4 seed 44 | mean 1.905 vs JSQ -10.5%, vs hard -5.5% (hard 2.016) | med 1.833 p99 3.351 (p99 vs JSQ -24.8%) | S -26.9% L +3.5% vs JSQ | overlap S/L 0.98
+tier3-40-60-w16 seed 44 | mean 1.828 vs JSQ -14.1%, vs hard -3.5% (hard 1.893) | med 1.593 p99 4.063 (p99 vs JSQ -8.8%) | P1 -40.9% P2 -21.7% P3 +24.7% vs JSQ | overlap P1/P3 0.89
+tier3-35-55-w16 seed 45 | mean 1.732 vs JSQ -12.6%, vs hard -6.9% (hard 1.861) | med 1.573 p99 3.347 (p99 vs JSQ -0.3%) | P1 -39.6% P2 -20.1% P3 +22.0% vs JSQ | overlap P1/P3 0.92
+size-mar-a1-w4 seed 46 | mean 1.978 vs JSQ -15.1%, vs hard -9.2% (hard 2.177) | med 1.969 p99 3.106 (p99 vs JSQ -31.8%) | S -30.8% L -1.2% vs JSQ | overlap S/L 0.89
+tier3-35-55-w4 seed 44 | mean 1.881 vs JSQ -11.6%, vs hard -2.7% (hard 1.934) | med 1.745 p99 3.276 (p99 vs JSQ -26.5%) | P1 -31.3% P2 -16.5% P3 +11.2% vs JSQ | overlap P1/P3 0.89
+size-mar-a1-w4 seed 45 | mean 1.735 vs JSQ -12.4%, vs hard -7.5% (hard 1.876) | med 1.741 p99 2.532 (p99 vs JSQ -24.6%) | S -27.2% L +1.4% vs JSQ | overlap S/L 0.92
+tier3-45-55-w4 seed 44 | mean 1.881 vs JSQ -11.6%, vs hard -1.3% (hard 1.906) | med 1.672 p99 3.426 (p99 vs JSQ -23.1%) | P1 -30.0% P2 -16.7% P3 +13.7% vs JSQ | overlap P1/P3 0.76
+tier3-40-60-w4 seed 44 | mean 1.875 vs JSQ -11.9%, vs hard -0.9% (hard 1.893) | med 1.721 p99 3.426 (p99 vs JSQ -23.1%) | P1 -29.8% P2 -15.1% P3 +13.1% vs JSQ | overlap P1/P3 0.71
+tier3-40-60-w4 seed 45 | mean 1.737 vs JSQ -12.3%, vs hard -4.4% (hard 1.816) | med 1.659 p99 3.000 (p99 vs JSQ -10.6%) | P1 -29.6% P2 -13.3% P3 +13.6% vs JSQ | overlap P1/P3 0.96
+pen-w32-s70 seed 43 | mean 2.033 vs JSQ -9.2%, hard n/a | med 1.915 p99 4.407 (p99 vs JSQ -12.4%) | S -17.1% L +15.5% vs JSQ | overlap S/L 0.50
+tier3-45-55-w16 seed 44 | mean 1.858 vs JSQ -12.7%, vs hard -2.5% (hard 1.906) | med 1.556 p99 3.859 (p99 vs JSQ -13.4%) | P1 -39.3% P2 -23.3% P3 +24.8% vs JSQ | overlap P1/P3 0.74
+tier3-45-55-w4 seed 46 | mean 1.990 vs JSQ -14.6%, vs hard -7.6% (hard 2.155) | med 1.837 p99 3.569 (p99 vs JSQ -21.6%) | P1 -32.8% P2 -16.9% P3 +12.3% vs JSQ | overlap P1/P3 0.84
+size-mar-a1-w1 seed 46 | mean 2.049 vs JSQ -12.1%, vs hard -5.9% (hard 2.177) | med 2.055 p99 3.130 (p99 vs JSQ -31.2%) | S -23.4% L -1.9% vs JSQ | overlap S/L 0.79
+tier3-35-55-w16 seed 46 | mean 1.953 vs JSQ -16.2%, vs hard -10.0% (hard 2.172) | med 1.800 p99 3.776 (p99 vs JSQ -17.0%) | P1 -44.1% P2 -21.0% P3 +18.1% vs JSQ | overlap P1/P3 0.85
+size-mar-a1-w4 seed 44 | mean 1.847 vs JSQ -13.2%, vs hard -8.4% (hard 2.016) | med 1.819 p99 2.800 (p99 vs JSQ -37.1%) | S -29.1% L +0.4% vs JSQ | overlap S/L 0.86
+tier3-45-55-w16 seed 45 | mean 1.763 vs JSQ -11.0%, vs hard -5.9% (hard 1.873) | med 1.583 p99 3.713 (p99 vs JSQ +10.6%) | P1 -36.5% P2 -21.0% P3 +27.4% vs JSQ | overlap P1/P3 0.91
+tier3-45-55-w4 seed 43 | mean 1.955 vs JSQ -12.6%, vs hard -5.4% (hard 2.067) | med 1.773 p99 3.583 (p99 vs JSQ -28.8%) | P1 -30.7% P2 -16.2% P3 +9.2% vs JSQ | overlap P1/P3 0.75
+tier3-35-55-w4 seed 45 | mean 1.757 vs JSQ -11.3%, vs hard -5.6% (hard 1.861) | med 1.694 p99 2.944 (p99 vs JSQ -12.3%) | P1 -30.4% P2 -14.0% P3 +11.7% vs JSQ | overlap P1/P3 0.88
+size-mar-a1-w4 seed 43 | mean 1.946 vs JSQ -13.0%, vs hard -4.6% (hard 2.040) | med 1.816 p99 3.472 (p99 vs JSQ -31.0%) | S -30.6% L -1.0% vs JSQ | overlap S/L 0.88
+ALL DONE best
+rem-mar-a1-w1 seed 43 | mean 1.925 vs JSQ -14.0%, vs hard -5.6% (hard 2.040) | med 1.815 p99 3.426 (p99 vs JSQ -31.9%) | S -29.6% L -3.3% vs JSQ | overlap S/L 0.82
+tmar-40-60-931-w4 seed 43 | mean 1.966 vs JSQ -12.2%, vs hard -2.6% (hard 2.017) | med 1.781 p99 3.481 (p99 vs JSQ -30.8%) | P1 -31.9% P2 -10.8% P3 +9.4% vs JSQ | overlap P1/P3 0.69
+geo-mar-a1-w1 seed 43 | mean 1.954 vs JSQ -12.7%, vs hard -4.2% (hard 2.040) | med 1.817 p99 3.513 (p99 vs JSQ -30.2%) | S -27.1% L -2.8% vs JSQ | overlap S/L 0.79
+size-mar-a1-w8 seed 43 | mean 1.964 vs JSQ -12.2%, vs hard -3.7% (hard 2.040) | med 1.838 p99 3.596 (p99 vs JSQ -28.5%) | S -29.8% L -0.3% vs JSQ | overlap S/L 0.90
+size-mar-a1.5-w1 seed 43 | mean 1.901 vs JSQ -15.1%, vs hard -6.8% (hard 2.040) | med 1.665 p99 3.275 (p99 vs JSQ -34.9%) | S -35.4% L -1.2% vs JSQ | overlap S/L 0.79
+rem-mar-a1-w4 seed 43 | mean 1.893 vs JSQ -15.4%, vs hard -7.2% (hard 2.040) | med 1.722 p99 3.169 (p99 vs JSQ -37.0%) | S -34.3% L -2.5% vs JSQ | overlap S/L 0.89
+rem-rel-a1-w4 seed 43 | mean 1.976 vs JSQ -11.7%, vs hard -3.2% (hard 2.040) | med 1.761 p99 3.634 (p99 vs JSQ -27.7%) | S -30.8% L +1.3% vs JSQ | overlap S/L 0.99
+tmar-40-60-321-w1 seed 43 | mean 2.143 vs JSQ -4.2%, vs hard +6.3% (hard 2.017) | med 2.025 p99 4.464 (p99 vs JSQ -11.3%) | P1 -9.5% P2 -5.6% P3 +2.8% vs JSQ | overlap P1/P3 0.76
+size-mar-a2-w4 seed 43 | mean 1.877 vs JSQ -16.1%, vs hard -8.0% (hard 2.040) | med 1.776 p99 3.307 (p99 vs JSQ -34.2%) | S -42.5% L +1.9% vs JSQ | overlap S/L 0.84
+size-mar-a1-w16 seed 43 | mean 2.006 vs JSQ -10.4%, vs hard -1.7% (hard 2.040) | med 1.879 p99 3.686 (p99 vs JSQ -26.7%) | S -26.9% L +0.8% vs JSQ | overlap S/L 0.97
+geo-mar-a2-w4 seed 43 | mean 1.839 vs JSQ -17.8%, vs hard -9.9% (hard 2.040) | med 1.659 p99 3.104 (p99 vs JSQ -38.3%) | S -44.6% L +0.4% vs JSQ | overlap S/L 0.88
+geo-mar-a2-w1 seed 43 | mean 1.823 vs JSQ -18.5%, vs hard -10.7% (hard 2.040) | med 1.618 p99 3.035 (p99 vs JSQ -39.7%) | S -41.5% L -2.9% vs JSQ | overlap S/L 0.84
+tmar-40-60-931-w1 seed 43 | mean 1.996 vs JSQ -10.8%, vs hard -1.0% (hard 2.017) | med 1.837 p99 3.560 (p99 vs JSQ -29.2%) | P1 -26.6% P2 -10.0% P3 +6.7% vs JSQ | overlap P1/P3 0.66
+tmar-40-60-321-w4 seed 43 | mean 2.101 vs JSQ -6.1%, vs hard +4.2% (hard 2.017) | med 1.969 p99 4.182 (p99 vs JSQ -16.9%) | P1 -14.5% P2 -6.3% P3 +3.5% vs JSQ | overlap P1/P3 0.87
+req-mar-a1-w1 seed 43 | mean 2.280 vs JSQ +1.9%, vs hard +11.8% (hard 2.040) | med 2.209 p99 5.156 (p99 vs JSQ +2.5%) | S +2.1% L +1.8% vs JSQ | overlap S/L 1.12
+req-mar-a1-w4 seed 43 | mean 2.332 vs JSQ +4.2%, vs hard +14.3% (hard 2.040) | med 2.193 p99 5.807 (p99 vs JSQ +15.4%) | S +5.0% L +3.7% vs JSQ | overlap S/L 1.14
+size-mar-a1.5-w4 seed 43 | mean 1.890 vs JSQ -15.5%, vs hard -7.3% (hard 2.040) | med 1.724 p99 3.162 (p99 vs JSQ -37.1%) | S -38.7% L +0.3% vs JSQ | overlap S/L 0.81
+geo-mar-a1-w4 seed 43 | mean 1.900 vs JSQ -15.1%, vs hard -6.9% (hard 2.040) | med 1.720 p99 3.359 (p99 vs JSQ -33.2%) | S -33.5% L -2.6% vs JSQ | overlap S/L 0.89
+size-mar-a2-w1 seed 43 | mean 1.863 vs JSQ -16.7%, vs hard -8.7% (hard 2.040) | med 1.685 p99 3.222 (p99 vs JSQ -36.0%) | S -39.9% L -1.0% vs JSQ | overlap S/L 0.80
+ALL DONE W
+tr2-mar-a3-w1 seed 43 | mean 1.814 vs JSQ -18.9%, vs hard -11.1% (hard 2.040) | med 1.623 p99 3.032 (p99 vs JSQ -39.7%) | S -45.9% L -0.6% vs JSQ | overlap S/L 0.79
+geo-mar-a3-w1 seed 43 | mean 1.809 vs JSQ -19.1%, vs hard -11.3% (hard 2.040) | med 1.617 p99 3.028 (p99 vs JSQ -39.8%) | S -45.9% L -1.0% vs JSQ | overlap S/L 0.82
+geo-mar-a2.5-w1 seed 43 | mean 1.800 vs JSQ -19.5%, vs hard -11.8% (hard 2.040) | med 1.587 p99 3.026 (p99 vs JSQ -39.8%) | S -44.2% L -2.8% vs JSQ | overlap S/L 0.84
+size-mar-a2-w0.5 seed 43 | mean 1.902 vs JSQ -15.0%, vs hard -6.8% (hard 2.040) | med 1.719 p99 3.303 (p99 vs JSQ -34.3%) | S -35.3% L -1.2% vs JSQ | overlap S/L 0.76
+size-mar-a3-w1 seed 43 | mean 1.834 vs JSQ -18.0%, vs hard -10.1% (hard 2.040) | med 1.695 p99 3.120 (p99 vs JSQ -38.0%) | S -44.8% L +0.2% vs JSQ | overlap S/L 0.81
+t2r-mar-a3-w1 seed 43 | mean 1.800 vs JSQ -19.6%, vs hard -11.8% (hard 2.040) | med 1.611 p99 3.061 (p99 vs JSQ -39.1%) | S -46.6% L -1.2% vs JSQ | overlap S/L 0.85
+rem-mar-a3-w1 seed 43 | mean 1.826 vs JSQ -18.4%, vs hard -10.5% (hard 2.040) | med 1.636 p99 3.222 (p99 vs JSQ -35.9%) | S -45.9% L +0.3% vs JSQ | overlap S/L 0.84
+geo-mar-a2-w0.25 seed 43 | mean 1.927 vs JSQ -13.9%, vs hard -5.6% (hard 2.040) | med 1.752 p99 3.433 (p99 vs JSQ -31.8%) | S -30.4% L -2.7% vs JSQ | overlap S/L 0.85
+rem-mar-a2-w1 seed 43 | mean 1.831 vs JSQ -18.2%, vs hard -10.3% (hard 2.040) | med 1.620 p99 3.164 (p99 vs JSQ -37.1%) | S -41.2% L -2.6% vs JSQ | overlap S/L 0.82
+geo-mar-a2-w0.5 seed 43 | mean 1.868 vs JSQ -16.5%, vs hard -8.5% (hard 2.040) | med 1.693 p99 3.216 (p99 vs JSQ -36.1%) | S -36.6% L -2.9% vs JSQ | overlap S/L 0.81
+rem-mar-a1.5-w1 seed 43 | mean 1.861 vs JSQ -16.8%, vs hard -8.8% (hard 2.040) | med 1.651 p99 3.227 (p99 vs JSQ -35.8%) | S -36.5% L -3.5% vs JSQ | overlap S/L 0.83
+geo-mar-a4-w1 seed 43 | mean 1.821 vs JSQ -18.6%, vs hard -10.7% (hard 2.040) | med 1.581 p99 3.193 (p99 vs JSQ -36.5%) | S -48.5% L +1.7% vs JSQ | overlap S/L 0.82
+ALL DONE W2
+size-mar-a3-w1 seed 46 | mean 1.822 vs JSQ -21.8%, vs hard -16.3% (hard 2.177) | med 1.745 p99 3.119 (p99 vs JSQ -31.5%) | S -47.7% L +1.2% vs JSQ | overlap S/L 0.64
+size-mar-a2-w1 seed 45 | mean 1.656 vs JSQ -16.4%, vs hard -11.7% (hard 1.876) | med 1.646 p99 2.767 (p99 vs JSQ -17.6%) | S -37.1% L +2.9% vs JSQ | overlap S/L 0.84
+t2r-mar-a3-w1 seed 46 | mean 1.797 vs JSQ -22.9%, vs hard -17.5% (hard 2.177) | med 1.675 p99 3.041 (p99 vs JSQ -33.2%) | S -48.6% L +0.0% vs JSQ | overlap S/L 0.73
+size-mar-a3-w1 seed 44 | mean 1.738 vs JSQ -18.4%, vs hard -13.8% (hard 2.016) | med 1.611 p99 3.053 (p99 vs JSQ -31.4%) | S -46.0% L +5.3% vs JSQ | overlap S/L 0.62
+geo-mar-a2-w1 seed 45 | mean 1.640 vs JSQ -17.2%, vs hard -12.6% (hard 1.876) | med 1.608 p99 2.720 (p99 vs JSQ -19.0%) | S -37.7% L +1.9% vs JSQ | overlap S/L 0.68
+geo-mar-a2-w1 seed 42 | mean 1.664 vs JSQ -18.6%, vs hard -15.7% (hard 1.974) | med 1.638 p99 2.615 (p99 vs JSQ -29.0%) | S -39.8% L -0.8% vs JSQ | overlap S/L 0.61
+geo-mar-a2-w1 seed 46 | mean 1.818 vs JSQ -22.0%, vs hard -16.5% (hard 2.177) | med 1.761 p99 2.849 (p99 vs JSQ -37.4%) | S -42.7% L -3.5% vs JSQ | overlap S/L 0.67
+geo-mar-a2.5-w1 seed 45 | mean 1.635 vs JSQ -17.4%, vs hard -12.9% (hard 1.876) | med 1.595 p99 2.866 (p99 vs JSQ -14.6%) | S -39.9% L +3.4% vs JSQ | overlap S/L 0.71
+size-mar-a2-w1 seed 46 | mean 1.861 vs JSQ -20.1%, vs hard -14.5% (hard 2.177) | med 1.828 p99 2.906 (p99 vs JSQ -36.2%) | S -41.2% L -1.3% vs JSQ | overlap S/L 0.73
+size-mar-a2-w1 seed 42 | mean 1.698 vs JSQ -17.0%, vs hard -14.0% (hard 1.974) | med 1.676 p99 2.750 (p99 vs JSQ -25.4%) | S -38.9% L +1.4% vs JSQ | overlap S/L 0.70
+t2r-mar-a3-w1 seed 45 | mean 1.629 vs JSQ -17.7%, vs hard -13.2% (hard 1.876) | med 1.537 p99 3.067 (p99 vs JSQ -8.6%) | S -43.3% L +6.1% vs JSQ | overlap S/L 0.90
+t2r-mar-a3-w1 seed 44 | mean 1.706 vs JSQ -19.9%, vs hard -15.4% (hard 2.016) | med 1.589 p99 2.919 (p99 vs JSQ -34.5%) | S -46.1% L +2.6% vs JSQ | overlap S/L 0.79
+geo-mar-a2.5-w1 seed 46 | mean 1.787 vs JSQ -23.3%, vs hard -17.9% (hard 2.177) | med 1.710 p99 2.941 (p99 vs JSQ -35.4%) | S -46.3% L -2.8% vs JSQ | overlap S/L 0.82
+geo-mar-a2.5-w1 seed 42 | mean 1.659 vs JSQ -18.8%, vs hard -15.9% (hard 1.974) | med 1.600 p99 2.579 (p99 vs JSQ -30.0%) | S -42.8% L +1.3% vs JSQ | overlap S/L 0.60
+size-mar-a3-w1 seed 42 | mean 1.688 vs JSQ -17.4%, vs hard -14.5% (hard 1.974) | med 1.620 p99 2.839 (p99 vs JSQ -23.0%) | S -44.1% L +5.0% vs JSQ | overlap S/L 0.64
+size-mar-a2-w1 seed 44 | mean 1.754 vs JSQ -17.6%, vs hard -13.0% (hard 2.016) | med 1.684 p99 2.856 (p99 vs JSQ -35.9%) | S -39.9% L +1.5% vs JSQ | overlap S/L 0.73
+t2r-mar-a3-w1 seed 42 | mean 1.663 vs JSQ -18.7%, vs hard -15.8% (hard 1.974) | med 1.603 p99 2.722 (p99 vs JSQ -26.1%) | S -44.8% L +3.2% vs JSQ | overlap S/L 0.63
+geo-mar-a2.5-w1 seed 44 | mean 1.704 vs JSQ -19.9%, vs hard -15.4% (hard 2.016) | med 1.644 p99 2.886 (p99 vs JSQ -35.2%) | S -44.5% L +1.1% vs JSQ | overlap S/L 0.63
+geo-mar-a2-w1 seed 44 | mean 1.718 vs JSQ -19.3%, vs hard -14.8% (hard 2.016) | med 1.668 p99 2.836 (p99 vs JSQ -36.3%) | S -41.2% L -0.5% vs JSQ | overlap S/L 0.80
+size-mar-a3-w1 seed 45 | mean 1.648 vs JSQ -16.8%, vs hard -12.2% (hard 1.876) | med 1.573 p99 3.077 (p99 vs JSQ -8.3%) | S -42.2% L +6.8% vs JSQ | overlap S/L 0.90
+ALL DONE best2
+size-oth-a2 seed 43 | mean 2.076 vs JSQ -7.2%, vs hard +1.8% (hard 2.040) | med 1.896 p99 4.207 (p99 vs JSQ -16.4%) | S -25.0% L +4.9% vs JSQ | overlap S/L 1.00
+geo-oth-a2 seed 43 | mean 2.065 vs JSQ -7.7%, vs hard +1.2% (hard 2.040) | med 1.858 p99 4.055 (p99 vs JSQ -19.4%) | S -26.8% L +5.3% vs JSQ | overlap S/L 1.00
+ALL DONE X

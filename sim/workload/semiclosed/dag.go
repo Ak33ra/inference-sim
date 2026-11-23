@@ -21,6 +21,8 @@ type dagTrace struct {
 	HashIDScope string    `json:"hash_id_scope"`
 	Models      []string  `json:"models"`
 	Requests    []dagCall `json:"requests"`
+	// SLOClass (research, optional) is sent with every request of the family as its objective.
+	SLOClass string `json:"slo_class"`
 }
 
 type dagCall struct {
@@ -36,6 +38,8 @@ type dagCall struct {
 	Hashes    []int64   `json:"hash_ids"`
 	AgentID   string    `json:"agent_id"`
 	Requests  []dagCall `json:"requests"`
+	// SLOClass (research, optional) overrides the family's slo_class for this one request.
+	SLOClass string `json:"slo_class"`
 }
 
 // LoadInput accepts audited FreeInference directories or explicit-DAG Weka files.
@@ -119,7 +123,7 @@ func readDAG(reader io.Reader) (*Corpus, error) {
 }
 
 func (c *Corpus) addDAGFamily(tr dagTrace, nextToken *int64) error {
-	f := family{id: tr.ID, root: len(c.sessions)}
+	f := family{id: tr.ID, root: len(c.sessions), sloClass: tr.SLOClass}
 	first := len(c.requests)
 	byID := make(map[int]int)
 	parents := make(map[int][]int)
@@ -169,7 +173,7 @@ func (c *Corpus) addDAGFamily(tr dagTrace, nextToken *int64) error {
 			}
 			ri := len(c.requests)
 			byID[*call.ID], parents[ri], starts[ri], ends[ri] = ri, call.Parents, start, end
-			r := request{id: url.PathEscape(tr.ID) + fmt.Sprintf("/%d", *call.ID), session: si, step: len(c.sessions[si].requests), startMs: start / 1000, endMs: end / 1000, prompt: *call.Input, output: *call.Output, model: call.Model, stream: call.Type == "s"}
+			r := request{id: url.PathEscape(tr.ID) + fmt.Sprintf("/%d", *call.ID), session: si, step: len(c.sessions[si].requests), startMs: start / 1000, endMs: end / 1000, prompt: *call.Input, output: *call.Output, model: call.Model, stream: call.Type == "s", sloClass: call.SLOClass}
 			for _, h := range call.Hashes {
 				if h < 0 {
 					return fmt.Errorf("req_id %d has negative prefix identity", *call.ID)

@@ -1,0 +1,734 @@
+--- a/cmd/epp/runner/runner.go
++++ b/cmd/epp/runner/runner.go
+@@ -142,6 +142,7 @@
+ 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/profilehandler/disagg"
+ 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/profilehandler/headerprofile"
+ 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/profilehandler/single"
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/research/softreserve"
+ 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/scorer/activerequest"
+ 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/scorer/attributeweight"
+ 	"github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/scheduling/scorer/contextlengthaware"
+@@ -653,6 +654,10 @@
+ 	// bylabel role filters
+ 	// Stable
+ 	fwkplugin.Register(bylabel.LabelSelectorFilterType, fwkplugin.StabilityStable, bylabel.SelectorFactory)
++	// research (inference-sim branch research/reserved-short): soft reservation for short families
++	fwkplugin.Register(softreserve.FilterType, fwkplugin.StabilityAlpha, softreserve.FilterFactory)
++	fwkplugin.Register(softreserve.ScorerType, fwkplugin.StabilityAlpha, softreserve.ScorerFactory)
++	fwkplugin.Register(softreserve.SizeWeightType, fwkplugin.StabilityAlpha, softreserve.SizeWeightFactory)
+ 	// Beta
+ 	fwkplugin.Register(bylabel.EncodeRoleType, fwkplugin.StabilityBeta, bylabel.EncodeRoleFactory)
+ 	fwkplugin.Register(bylabel.DecodeRoleType, fwkplugin.StabilityBeta, bylabel.DecodeRoleFactory)
+--- a/pkg/embed/support.go
++++ b/pkg/embed/support.go
+@@ -45,9 +45,17 @@
+ 	// profile handlers and pickers
+ 	"single-profile-handler": true,
+ 	"disagg-profile-handler": true,
+-	"max-score-picker":       true,
+-	"random-picker":          true,
+-	"weighted-random-picker": true,
++	// research (inference-sim branch research/reserved-short): pure header lookup, no clock,
++	// randomness or background work on its decision path
++	"header-profile-handler": true,
++	// research: soft reservation (pkg/epp/framework/plugins/scheduling/research/softreserve);
++	// pure functions of in-flight counts and request headers
++	"research-soft-reserve-filter":  true,
++	"research-class-penalty-scorer": true,
++	"research-size-weight-scorer":   true,
++	"max-score-picker":              true,
++	"random-picker":                 true,
++	"weighted-random-picker":        true,
+ 	// filters
+ 	"decode-filter":                    true,
+ 	"prefill-filter":                   true,
+--- /dev/null
++++ b/pkg/epp/framework/plugins/scheduling/research/softreserve/softreserve.go
+@@ -0,0 +1,475 @@
++/*
++Copyright 2026 The llm-d Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    http://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++*/
++
++// Package softreserve holds research plugins (inference-sim branch research/reserved-short) for
++// soft reservation of servers for short ("S") families:
++//
++//   - research-soft-reserve-filter (gap / ratio): drops a server labelled reserved unless its
++//     in-flight request count is far enough below the unreserved servers'.
++//   - research-class-penalty-scorer: scores endpoints by n + w*s, where n is the in-flight request
++//     count and s the in-flight count of short-class requests (tracked from the objective header).
++//
++// Neither reads a clock, draws randomness or runs background work.
++package softreserve
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"math"
++	"strconv"
++	"strings"
++	"sync"
++
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requestcontrol"
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/scheduling"
++	attrconcurrency "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/attribute/concurrency"
++)
++
++const (
++	FilterType = "research-soft-reserve-filter"
++	ScorerType = "research-class-penalty-scorer"
++
++	defaultLabelKey   = "research.blis/tier"
++	defaultLabelValue = "reserved"
++	defaultHeader     = "x-llm-d-inference-objective"
++	defaultShortClass = "S"
++)
++
++func requests(ep scheduling.Endpoint, key plugin.DataKey) int64 {
++	val, ok := ep.Get(key)
++	if !ok {
++		return 0
++	}
++	if load, ok := val.(*attrconcurrency.InFlightLoad); ok && load != nil {
++		return load.Requests
++	}
++	return 0
++}
++
++// ---- filter ----
++
++type filterParams struct {
++	// Mode "gap": keep reserved r iff n_r + Delta <= min over unreserved n_u.
++	// Mode "ratio": keep reserved r iff n_r < Rho * mean over unreserved n_u.
++	Mode                     string   `json:"mode"`
++	Delta                    *int64   `json:"delta,omitempty"`
++	Rho                      *float64 `json:"rho,omitempty"`
++	LabelKey                 string   `json:"labelKey,omitempty"`
++	LabelValue               string   `json:"labelValue,omitempty"`
++	InFlightLoadProducerName string   `json:"inFlightLoadProducerName,omitempty"`
++}
++
++// Filter is the soft-reservation filter.
++type Filter struct {
++	typedName plugin.TypedName
++	p         filterParams
++	key       plugin.DataKey
++}
++
++var (
++	_ scheduling.Filter     = &Filter{}
++	_ plugin.ConsumerPlugin = &Filter{}
++)
++
++// FilterFactory builds the soft-reservation filter from strict parameters.
++func FilterFactory(name string, raw *json.Decoder, _ plugin.Handle) (plugin.Plugin, error) {
++	p := filterParams{}
++	if raw != nil {
++		raw.DisallowUnknownFields()
++		if err := raw.Decode(&p); err != nil {
++			return nil, fmt.Errorf("'%s': %w", FilterType, err)
++		}
++	}
++	switch p.Mode {
++	case "gap":
++		if p.Delta == nil || *p.Delta < 0 {
++			return nil, fmt.Errorf("'%s': mode gap needs delta >= 0", FilterType)
++		}
++	case "ratio":
++		if p.Rho == nil || *p.Rho < 0 {
++			return nil, fmt.Errorf("'%s': mode ratio needs rho >= 0", FilterType)
++		}
++	default:
++		return nil, fmt.Errorf("'%s': mode must be gap or ratio, got %q", FilterType, p.Mode)
++	}
++	if p.LabelKey == "" {
++		p.LabelKey = defaultLabelKey
++	}
++	if p.LabelValue == "" {
++		p.LabelValue = defaultLabelValue
++	}
++	return &Filter{
++		typedName: plugin.TypedName{Type: FilterType, Name: name},
++		p:         p,
++		key:       attrconcurrency.InFlightLoadDataKey.WithNonEmptyProducerName(p.InFlightLoadProducerName),
++	}, nil
++}
++
++func (f *Filter) TypedName() plugin.TypedName { return f.typedName }
++
++func (f *Filter) Consumes() plugin.DataDependencies {
++	return plugin.DataDependencies{Required: map[plugin.DataKey]any{f.key: attrconcurrency.InFlightLoad{}}}
++}
++
++func (f *Filter) reserved(ep scheduling.Endpoint) bool {
++	return ep.GetMetadata().Labels[f.p.LabelKey] == f.p.LabelValue
++}
++
++// Filter keeps every unreserved endpoint, and a reserved one only while the rule allows it.
++func (f *Filter) Filter(_ context.Context, _ *scheduling.InferenceRequest, endpoints []scheduling.Endpoint) []scheduling.Endpoint {
++	var minU int64 = -1
++	var sumU, nU int64
++	for _, ep := range endpoints {
++		if f.reserved(ep) {
++			continue
++		}
++		n := requests(ep, f.key)
++		if minU < 0 || n < minU {
++			minU = n
++		}
++		sumU += n
++		nU++
++	}
++	if nU == 0 {
++		return endpoints
++	}
++	out := make([]scheduling.Endpoint, 0, len(endpoints))
++	for _, ep := range endpoints {
++		if !f.reserved(ep) {
++			out = append(out, ep)
++			continue
++		}
++		n := requests(ep, f.key)
++		keep := false
++		if f.p.Mode == "gap" {
++			keep = n+*f.p.Delta <= minU
++		} else {
++			keep = float64(n) < *f.p.Rho*float64(sumU)/float64(nU)
++		}
++		if keep {
++			out = append(out, ep)
++		}
++	}
++	return out
++}
++
++// ---- scorer ----
++
++type scorerParams struct {
++	Weight                   float64 `json:"weight"`
++	HeaderName               string  `json:"headerName,omitempty"`
++	ShortClass               string  `json:"shortClass,omitempty"`
++	InFlightLoadProducerName string  `json:"inFlightLoadProducerName,omitempty"`
++}
++
++// ClassPenalty scores endpoints by n + w*s (lower is better) and tracks s, each endpoint's
++// in-flight short-class requests, from PreRequest to the end of the response stream.
++type ClassPenalty struct {
++	typedName plugin.TypedName
++	p         scorerParams
++	key       plugin.DataKey
++
++	mu     sync.Mutex
++	short  map[string]int64    // endpoint ID -> in-flight short requests
++	placed map[string][]string // request ID -> endpoints it was counted on
++}
++
++var (
++	_ scheduling.Scorer                    = &ClassPenalty{}
++	_ plugin.ConsumerPlugin                = &ClassPenalty{}
++	_ requestcontrol.PreRequest            = &ClassPenalty{}
++	_ requestcontrol.ResponseBodyProcessor = &ClassPenalty{}
++)
++
++// ScorerFactory builds the class-penalty scorer from strict parameters.
++func ScorerFactory(name string, raw *json.Decoder, _ plugin.Handle) (plugin.Plugin, error) {
++	p := scorerParams{}
++	if raw != nil {
++		raw.DisallowUnknownFields()
++		if err := raw.Decode(&p); err != nil {
++			return nil, fmt.Errorf("'%s': %w", ScorerType, err)
++		}
++	}
++	if p.Weight < 0 {
++		return nil, fmt.Errorf("'%s': weight must be >= 0", ScorerType)
++	}
++	if p.HeaderName == "" {
++		p.HeaderName = defaultHeader
++	}
++	if p.ShortClass == "" {
++		p.ShortClass = defaultShortClass
++	}
++	return &ClassPenalty{
++		typedName: plugin.TypedName{Type: ScorerType, Name: name},
++		p:         p,
++		key:       attrconcurrency.InFlightLoadDataKey.WithNonEmptyProducerName(p.InFlightLoadProducerName),
++		short:     map[string]int64{},
++		placed:    map[string][]string{},
++	}, nil
++}
++
++func (s *ClassPenalty) TypedName() plugin.TypedName { return s.typedName }
++
++func (s *ClassPenalty) Category() scheduling.ScorerCategory { return scheduling.Distribution }
++
++func (s *ClassPenalty) Consumes() plugin.DataDependencies {
++	return plugin.DataDependencies{Required: map[plugin.DataKey]any{s.key: attrconcurrency.InFlightLoad{}}}
++}
++
++// Score maps v = n + w*s to (vmax - v) / vmax in [0, 1], so the max-score picker takes the lowest v.
++func (s *ClassPenalty) Score(_ context.Context, _ *scheduling.InferenceRequest, endpoints []scheduling.Endpoint) map[scheduling.Endpoint]float64 {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	v := make(map[scheduling.Endpoint]float64, len(endpoints))
++	vmax := 0.0
++	for _, ep := range endpoints {
++		x := float64(requests(ep, s.key)) + s.p.Weight*float64(s.short[ep.GetMetadata().ID.String()])
++		v[ep] = x
++		if x > vmax {
++			vmax = x
++		}
++	}
++	out := make(map[scheduling.Endpoint]float64, len(endpoints))
++	for ep, x := range v {
++		if vmax == 0 {
++			out[ep] = 1
++		} else {
++			out[ep] = (vmax - x) / vmax
++		}
++	}
++	return out
++}
++
++func (s *ClassPenalty) isShort(r *scheduling.InferenceRequest) bool {
++	return r != nil && strings.TrimSpace(r.Headers[s.p.HeaderName]) == s.p.ShortClass
++}
++
++// PreRequest counts a short request on the endpoint it was sent to.
++func (s *ClassPenalty) PreRequest(_ context.Context, r *scheduling.InferenceRequest, result *scheduling.SchedulingResult) error {
++	if !s.isShort(r) || result == nil || r.RequestID == "" {
++		return nil
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, pr := range result.ProfileResults {
++		if pr == nil || len(pr.TargetEndpoints) == 0 || pr.TargetEndpoints[0] == nil {
++			continue
++		}
++		eid := pr.TargetEndpoints[0].GetMetadata().ID.String()
++		s.short[eid]++
++		s.placed[r.RequestID] = append(s.placed[r.RequestID], eid)
++	}
++	return nil
++}
++
++// ResponseBody releases a short request's count at the end of its stream.
++func (s *ClassPenalty) ResponseBody(_ context.Context, r *scheduling.InferenceRequest, resp *requestcontrol.Response, _ *datalayer.EndpointMetadata) {
++	if r == nil || resp == nil || !resp.EndOfStream {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, eid := range s.placed[r.RequestID] {
++		if s.short[eid] > 0 {
++			s.short[eid]--
++		}
++	}
++	delete(s.placed, r.RequestID)
++}
++
++// ---- size-weight scorer ----
++
++// SizeWeightType scores endpoints by the in-flight requests' size weights q (higher q = smaller
++// family). Each request's q comes from its objective header: a classWeights entry, or else the
++// header parsed as the family's size in seconds, q = (refSeconds / size)^alpha.
++//
++//	relative: v = n + w * sum over in-flight j of max(0, q_j - q_x)   (x avoids smaller co-residents)
++//	marginal: v = q_x * n + w * sum over in-flight j of q_j          (myopic slowdown cost of placing x)
++//
++// With classWeights {S: 2, L: 1}, relative mode is research-class-penalty-scorer (S: v = n; L: v = n + w*s).
++const SizeWeightType = "research-size-weight-scorer"
++
++type sizeParams struct {
++	Weight                   float64            `json:"weight"`
++	Mode                     string             `json:"mode"`
++	ClassWeights             map[string]float64 `json:"classWeights,omitempty"`
++	Alpha                    float64            `json:"alpha,omitempty"`
++	RefSeconds               float64            `json:"refSeconds,omitempty"`
++	HeaderName               string             `json:"headerName,omitempty"`
++	InFlightLoadProducerName string             `json:"inFlightLoadProducerName,omitempty"`
++}
++
++type sizeEntry struct {
++	req string
++	q   float64
++}
++
++// SizeWeight is the size-weight scorer. In-flight entries are kept in arrival order per endpoint so
++// the float sums are evaluated in a fixed order (deterministic tie-breaking).
++type SizeWeight struct {
++	typedName plugin.TypedName
++	p         sizeParams
++	key       plugin.DataKey
++
++	mu     sync.Mutex
++	onEP   map[string][]sizeEntry // endpoint ID -> in-flight entries
++	placed map[string][]string    // request ID -> endpoints it was counted on
++}
++
++var (
++	_ scheduling.Scorer                    = &SizeWeight{}
++	_ plugin.ConsumerPlugin                = &SizeWeight{}
++	_ requestcontrol.PreRequest            = &SizeWeight{}
++	_ requestcontrol.ResponseBodyProcessor = &SizeWeight{}
++)
++
++// SizeWeightFactory builds the size-weight scorer from strict parameters.
++func SizeWeightFactory(name string, raw *json.Decoder, _ plugin.Handle) (plugin.Plugin, error) {
++	p := sizeParams{}
++	if raw != nil {
++		raw.DisallowUnknownFields()
++		if err := raw.Decode(&p); err != nil {
++			return nil, fmt.Errorf("'%s': %w", SizeWeightType, err)
++		}
++	}
++	if p.Weight < 0 {
++		return nil, fmt.Errorf("'%s': weight must be >= 0", SizeWeightType)
++	}
++	if p.Mode != "relative" && p.Mode != "marginal" {
++		return nil, fmt.Errorf("'%s': mode must be relative or marginal, got %q", SizeWeightType, p.Mode)
++	}
++	if len(p.ClassWeights) == 0 && (p.Alpha <= 0 || p.RefSeconds <= 0) {
++		return nil, fmt.Errorf("'%s': give classWeights, or alpha > 0 and refSeconds > 0", SizeWeightType)
++	}
++	for c, q := range p.ClassWeights {
++		if q < 0 {
++			return nil, fmt.Errorf("'%s': classWeights[%s] must be >= 0", SizeWeightType, c)
++		}
++	}
++	if p.HeaderName == "" {
++		p.HeaderName = defaultHeader
++	}
++	return &SizeWeight{
++		typedName: plugin.TypedName{Type: SizeWeightType, Name: name},
++		p:         p,
++		key:       attrconcurrency.InFlightLoadDataKey.WithNonEmptyProducerName(p.InFlightLoadProducerName),
++		onEP:      map[string][]sizeEntry{},
++		placed:    map[string][]string{},
++	}, nil
++}
++
++func (s *SizeWeight) TypedName() plugin.TypedName { return s.typedName }
++
++func (s *SizeWeight) Category() scheduling.ScorerCategory { return scheduling.Distribution }
++
++func (s *SizeWeight) Consumes() plugin.DataDependencies {
++	return plugin.DataDependencies{Required: map[plugin.DataKey]any{s.key: attrconcurrency.InFlightLoad{}}}
++}
++
++// weightOf is the request's q. An objective that is neither a class nor a positive number of
++// seconds (with alpha configured) is a misconfigured experiment: it panics rather than guess.
++func (s *SizeWeight) weightOf(r *scheduling.InferenceRequest) float64 {
++	h := ""
++	if r != nil {
++		h = strings.TrimSpace(r.Headers[s.p.HeaderName])
++	}
++	if q, ok := s.p.ClassWeights[h]; ok {
++		return q
++	}
++	v, err := strconv.ParseFloat(h, 64)
++	if err != nil || v <= 0 || s.p.Alpha <= 0 {
++		panic(fmt.Sprintf("%s: objective %q is not a configured class or a size in seconds", SizeWeightType, h))
++	}
++	return math.Pow(s.p.RefSeconds/v, s.p.Alpha)
++}
++
++// Score maps v to (vmax - v) / vmax in [0, 1], so the max-score picker takes the lowest v.
++func (s *SizeWeight) Score(_ context.Context, r *scheduling.InferenceRequest, endpoints []scheduling.Endpoint) map[scheduling.Endpoint]float64 {
++	qx := s.weightOf(r)
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	v := make(map[scheduling.Endpoint]float64, len(endpoints))
++	vmax := 0.0
++	for _, ep := range endpoints {
++		n := float64(requests(ep, s.key))
++		sum := 0.0
++		for _, e := range s.onEP[ep.GetMetadata().ID.String()] {
++			if s.p.Mode == "relative" {
++				sum += math.Max(0, e.q-qx)
++			} else {
++				sum += e.q
++			}
++		}
++		x := n + s.p.Weight*sum
++		if s.p.Mode == "marginal" {
++			x = qx*n + s.p.Weight*sum
++		}
++		v[ep] = x
++		if x > vmax {
++			vmax = x
++		}
++	}
++	out := make(map[scheduling.Endpoint]float64, len(endpoints))
++	for ep, x := range v {
++		if vmax == 0 {
++			out[ep] = 1
++		} else {
++			out[ep] = (vmax - x) / vmax
++		}
++	}
++	return out
++}
++
++// PreRequest records the request's q on the endpoint it was sent to.
++func (s *SizeWeight) PreRequest(_ context.Context, r *scheduling.InferenceRequest, result *scheduling.SchedulingResult) error {
++	if r == nil || result == nil || r.RequestID == "" {
++		return nil
++	}
++	q := s.weightOf(r)
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, pr := range result.ProfileResults {
++		if pr == nil || len(pr.TargetEndpoints) == 0 || pr.TargetEndpoints[0] == nil {
++			continue
++		}
++		eid := pr.TargetEndpoints[0].GetMetadata().ID.String()
++		s.onEP[eid] = append(s.onEP[eid], sizeEntry{req: r.RequestID, q: q})
++		s.placed[r.RequestID] = append(s.placed[r.RequestID], eid)
++	}
++	return nil
++}
++
++// ResponseBody drops the request's entries at the end of its stream.
++func (s *SizeWeight) ResponseBody(_ context.Context, r *scheduling.InferenceRequest, resp *requestcontrol.Response, _ *datalayer.EndpointMetadata) {
++	if r == nil || resp == nil || !resp.EndOfStream {
++		return
++	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, eid := range s.placed[r.RequestID] {
++		es := s.onEP[eid]
++		for i, e := range es {
++			if e.req == r.RequestID {
++				s.onEP[eid] = append(es[:i:i], es[i+1:]...)
++				break
++			}
++		}
++	}
++	delete(s.placed, r.RequestID)
++}
+--- /dev/null
++++ b/pkg/epp/framework/plugins/scheduling/research/softreserve/softreserve_test.go
+@@ -0,0 +1,209 @@
++package softreserve
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"math"
++	"strings"
++	"testing"
++
++	k8stypes "k8s.io/apimachinery/pkg/types"
++
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
++	fwkplugin "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requestcontrol"
++	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/scheduling"
++	attrconcurrency "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/attribute/concurrency"
++)
++
++type ep struct {
++	md   *datalayer.EndpointMetadata
++	attr datalayer.AttributeMap
++}
++
++func (e *ep) GetMetadata() *datalayer.EndpointMetadata            { return e.md }
++func (e *ep) UpdateMetadata(*datalayer.EndpointMetadata)          {}
++func (e *ep) GetMetrics() *datalayer.Metrics                      { return &datalayer.Metrics{} }
++func (e *ep) UpdateMetrics(*datalayer.Metrics)                    {}
++func (e *ep) GetAttributes() datalayer.AttributeMap               { return e.attr }
++func (e *ep) String() string                                      { return e.md.ID.String() }
++func (e *ep) Put(k fwkplugin.DataKey, v datalayer.Cloneable)      { e.attr.Put(k, v) }
++func (e *ep) Get(k fwkplugin.DataKey) (datalayer.Cloneable, bool) { return e.attr.Get(k) }
++func (e *ep) Keys() []fwkplugin.DataKey                           { return e.attr.Keys() }
++func (e *ep) Clone() datalayer.AttributeMap                       { return e.attr.Clone() }
++
++func mk(name string, reserved bool, n int64) scheduling.Endpoint {
++	l := map[string]string{}
++	if reserved {
++		l[defaultLabelKey] = defaultLabelValue
++	}
++	e := &ep{md: &datalayer.EndpointMetadata{ID: k8stypes.NamespacedName{Name: name, Namespace: "d"}, Labels: l},
++		attr: datalayer.NewAttributes()}
++	e.Put(attrconcurrency.InFlightLoadDataKey, &attrconcurrency.InFlightLoad{Requests: n})
++	return e
++}
++
++func names(eps []scheduling.Endpoint) string {
++	s := []string{}
++	for _, e := range eps {
++		s = append(s, e.GetMetadata().ID.Name)
++	}
++	return strings.Join(s, ",")
++}
++
++func filter(t *testing.T, params string) *Filter {
++	p, err := FilterFactory("f", json.NewDecoder(strings.NewReader(params)), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return p.(*Filter)
++}
++
++func TestFilter(t *testing.T) {
++	// reserved r0 (n=3), r1 (n=6); unreserved u0 (n=8), u1 (n=10): min 8, mean 9
++	eps := []scheduling.Endpoint{mk("r0", true, 3), mk("r1", true, 6), mk("u0", false, 8), mk("u1", false, 10)}
++	for _, c := range []struct{ params, want string }{
++		{`{"mode":"gap","delta":0}`, "r0,r1,u0,u1"},
++		{`{"mode":"gap","delta":2}`, "r0,r1,u0,u1"}, // 6+2 <= 8
++		{`{"mode":"gap","delta":3}`, "r0,u0,u1"},    // 6+3 > 8, 3+3 <= 8
++		{`{"mode":"gap","delta":6}`, "u0,u1"},       // 3+6 > 8
++		{`{"mode":"ratio","rho":0.5}`, "r0,u0,u1"},  // 3 < 4.5, 6 >= 4.5
++		{`{"mode":"ratio","rho":0.3}`, "u0,u1"},     // 3 >= 2.7
++		{`{"mode":"ratio","rho":0.7}`, "r0,r1,u0,u1"},
++	} {
++		if got := names(filter(t, c.params).Filter(context.Background(), nil, eps)); got != c.want {
++			t.Errorf("%s: got %s, want %s", c.params, got, c.want)
++		}
++	}
++	for _, bad := range []string{`{"mode":"gap"}`, `{"mode":"ratio"}`, `{"mode":"x","delta":1}`, `{"mode":"gap","delta":1,"bogus":1}`} {
++		if _, err := FilterFactory("f", json.NewDecoder(strings.NewReader(bad)), nil); err == nil {
++			t.Errorf("%s: want error", bad)
++		}
++	}
++}
++
++func TestClassPenalty(t *testing.T) {
++	p, err := ScorerFactory("s", json.NewDecoder(strings.NewReader(`{"weight":2}`)), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := p.(*ClassPenalty)
++	a, b := mk("a", false, 4), mk("b", false, 5)
++	eps := []scheduling.Endpoint{a, b}
++	best := func() string {
++		sc := s.Score(context.Background(), nil, eps)
++		if sc[a] > sc[b] {
++			return "a"
++		}
++		return "b"
++	}
++	if best() != "a" { // no short requests: plain least-loaded
++		t.Fatal("want a")
++	}
++	req := func(id, class string) *scheduling.InferenceRequest {
++		return &scheduling.InferenceRequest{RequestID: id, Headers: map[string]string{defaultHeader: class}}
++	}
++	on := func(e scheduling.Endpoint) *scheduling.SchedulingResult {
++		return &scheduling.SchedulingResult{ProfileResults: map[string]*scheduling.ProfileRunResult{"S": {TargetEndpoints: []scheduling.Endpoint{e}}}}
++	}
++	_ = s.PreRequest(context.Background(), req("l1", "L"), on(a)) // long: not counted
++	if best() != "a" {
++		t.Fatal("long request must not be penalised")
++	}
++	_ = s.PreRequest(context.Background(), req("s1", "S"), on(a)) // a: 4 + 2*1 = 6 > 5
++	if best() != "b" {
++		t.Fatal("want b after a short request lands on a")
++	}
++	s.ResponseBody(context.Background(), req("s1", "S"), &requestcontrol.Response{}, nil)
++	if best() != "b" {
++		t.Fatal("an intermediate chunk must not release")
++	}
++	s.ResponseBody(context.Background(), req("s1", "S"), &requestcontrol.Response{EndOfStream: true}, nil)
++	if best() != "a" || len(s.placed) != 0 || s.short["d/a"] != 0 {
++		t.Fatal("end of stream must release the short count")
++	}
++}
++
++func sizeScorer(t *testing.T, params string) *SizeWeight {
++	p, err := SizeWeightFactory("w", json.NewDecoder(strings.NewReader(params)), nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return p.(*SizeWeight)
++}
++
++func objReq(id, obj string) *scheduling.InferenceRequest {
++	return &scheduling.InferenceRequest{RequestID: id, Headers: map[string]string{defaultHeader: obj}}
++}
++
++func sendTo(e scheduling.Endpoint) *scheduling.SchedulingResult {
++	return &scheduling.SchedulingResult{ProfileResults: map[string]*scheduling.ProfileRunResult{"default": {TargetEndpoints: []scheduling.Endpoint{e}}}}
++}
++
++// relative mode with classWeights {S: 2, L: 1} makes the same choices as the class-penalty scorer.
++func TestSizeWeightRelativeIsClassPenalty(t *testing.T) {
++	sw := sizeScorer(t, `{"weight":2,"mode":"relative","classWeights":{"S":2,"L":1}}`)
++	pp, _ := ScorerFactory("s", json.NewDecoder(strings.NewReader(`{"weight":2}`)), nil)
++	cp := pp.(*ClassPenalty)
++	a, b, c := mk("a", false, 4), mk("b", false, 5), mk("c", false, 7)
++	eps := []scheduling.Endpoint{a, b, c}
++	ctx := context.Background()
++	for i, step := range []struct {
++		obj string
++		to  scheduling.Endpoint
++	}{{"S", a}, {"L", b}, {"S", a}, {"S", c}, {"L", c}} {
++		r := objReq(fmt.Sprint("r", i), step.obj)
++		_ = sw.PreRequest(ctx, r, sendTo(step.to))
++		_ = cp.PreRequest(ctx, r, sendTo(step.to))
++		for _, obj := range []string{"S", "L"} {
++			q := objReq("probe", obj)
++			want := cp.Score(ctx, q, eps)
++			if obj == "S" { // the S profile of the penalty configs is plain least-loaded
++				want = map[scheduling.Endpoint]float64{a: 3.0 / 7, b: 2.0 / 7, c: 0}
++			}
++			got := sw.Score(ctx, q, eps)
++			for _, e := range eps {
++				if math.Abs(got[e]-want[e]) > 1e-12 {
++					t.Fatalf("step %d %s %s: got %v want %v", i, obj, e, got[e], want[e])
++				}
++			}
++		}
++	}
++}
++
++func TestSizeWeightContinuousAndMarginal(t *testing.T) {
++	ctx := context.Background()
++	// q = (100/size)^1: a 50 s request has q 2, a 400 s request q 0.25.
++	rel := sizeScorer(t, `{"weight":1,"mode":"relative","alpha":1,"refSeconds":100}`)
++	a, b := mk("a", false, 3), mk("b", false, 3)
++	eps := []scheduling.Endpoint{a, b}
++	_ = rel.PreRequest(ctx, objReq("s1", "50"), sendTo(a))
++	if got := rel.Score(ctx, objReq("x", "400"), eps); !(got[b] > got[a]) { // long avoids the short one
++		t.Fatalf("relative: long request should prefer b, got %v", got)
++	}
++	if got := rel.Score(ctx, objReq("x", "25"), eps); got[a] != got[b] { // shorter than everyone: plain JSQ
++		t.Fatalf("relative: shorter request should see no penalty, got %v", got)
++	}
++	// marginal: v = q_x n + w sum q_j; a holds q 2 (n 3), b holds nothing (n 4).
++	mar := sizeScorer(t, `{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100}`)
++	b4 := mk("b", false, 4)
++	_ = mar.PreRequest(ctx, objReq("s1", "50"), sendTo(a))
++	// x = 400 s (q 0.25): a = 0.75 + 2 = 2.75, b = 1  -> b; x = 10 s (q 10): a = 32, b = 40 -> a
++	if got := mar.Score(ctx, objReq("x", "400"), []scheduling.Endpoint{a, b4}); !(got[b4] > got[a]) {
++		t.Fatalf("marginal long: got %v", got)
++	}
++	if got := mar.Score(ctx, objReq("x", "10"), []scheduling.Endpoint{a, b4}); !(got[a] > got[b4]) {
++		t.Fatalf("marginal short: got %v", got)
++	}
++	mar.ResponseBody(ctx, objReq("s1", "50"), &requestcontrol.Response{EndOfStream: true}, nil)
++	if len(mar.onEP["d/a"]) != 0 || len(mar.placed) != 0 {
++		t.Fatal("end of stream must drop the entry")
++	}
++	for _, bad := range []string{`{"weight":1,"mode":"x","alpha":1,"refSeconds":1}`, `{"weight":1,"mode":"relative"}`,
++		`{"weight":-1,"mode":"relative","alpha":1,"refSeconds":1}`, `{"weight":1,"mode":"relative","alpha":1,"refSeconds":1,"z":1}`} {
++		if _, err := SizeWeightFactory("w", json.NewDecoder(strings.NewReader(bad)), nil); err == nil {
++			t.Errorf("%s: want error", bad)
++		}
++	}
++}

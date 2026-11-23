@@ -45,6 +45,13 @@ var supported = map[string]bool{
 	"active-request-scorer":        true,
 	"context-length-aware":         true,
 	"topology-affinity-scorer":     true,
+	// research (branch research/reserved-short): semi-closed DAG families may set slo_class,
+	// which the gateway sends as the objective header this handler can select a profile by
+	"header-profile-handler": true,
+	// research: soft reservation for short families (fork pkg/.../scheduling/research/softreserve)
+	"research-soft-reserve-filter":  true,
+	"research-class-penalty-scorer": true,
+	"research-size-weight-scorer":   true,
 	// P/D deciders
 	"always-disagg-pd-decider": true,
 	"prefix-based-pd-decider":  true,
@@ -110,7 +117,6 @@ var signalReasons = map[string]string{
 	"destination-endpoint-served-verifier":      "it is a conformance-test fixture",
 	"agent-identity":                            "the simulated workload carries no agent identity",
 	"outlen-bucket":                             "its request headers are not produced by the simulated workload",
-	"header-profile-handler":                    "its request headers are not produced by the simulated workload",
 	"header-label-affinity-scorer":              "its request headers are not produced by the simulated workload",
 	"endpoint-attribute-filter":                 "the simulated pods carry no custom endpoint attributes",
 	"endpoint-attribute-scorer":                 "the simulated pods carry no custom endpoint attributes",

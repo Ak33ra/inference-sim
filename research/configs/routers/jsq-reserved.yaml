@@ -1,0 +1,46 @@
+# Research (branch research/reserved-short). JSQ with per-family classes: requests carry their
+# family's class S or L as the objective header (semi-closed DAG slo_class).
+# L requests never go to servers labelled research.blis/tier=reserved (BLIS_RESEARCH_INSTANCE_LABELS);
+# S requests use JSQ over every server.
+apiVersion: llm-d.ai/v1
+kind: EndpointPickerConfig
+featureGates: ["flowControl=false"]
+plugins:
+- type: token-producer
+- type: inflight-load-producer
+  parameters:
+    addEstimatedOutputTokens: false
+- type: active-request-scorer
+- type: max-score-picker
+- type: header-profile-handler
+  parameters:
+    headerName: x-llm-d-inference-objective
+    defaultProfile: S
+- type: label-selector-filter
+  name: unreserved
+  parameters:
+    matchExpressions:
+    - key: research.blis/tier
+      operator: NotIn
+      values: [reserved]
+- type: utilization-detector
+  name: pool-utilization
+- type: max-saturation-detector
+  name: pool-saturation
+  parameters:
+    detectors: [pool-utilization]
+flowControl:
+  saturationDetector:
+    pluginRef: pool-saturation
+schedulingProfiles:
+- name: S
+  plugins:
+  - pluginRef: active-request-scorer
+    weight: 1
+  - pluginRef: max-score-picker
+- name: L
+  plugins:
+  - pluginRef: unreserved
+  - pluginRef: active-request-scorer
+    weight: 1
+  - pluginRef: max-score-picker
