@@ -1,0 +1,38 @@
+{
+ "dataset": "oolong",
+ "router": "research/configs/routers/pc-prefix1-active1.yaml",
+ "prefix_caching": true,
+ "inherit": true,
+ "system_tokens": 16384,
+ "max_model_len": 131072,
+ "only": null,
+ "families": 22,
+ "forks": 62,
+ "seeds": [
+  42,
+  43,
+  44,
+  45,
+  46
+ ],
+ "gpus": 8,
+ "families_dropped_over_max_model_len": [
+  "oolong-trec_coarse-L512k-q19000255__wnat__s1",
+  "oolong-trec_coarse-L4096k-q22000227__wnat__s0",
+  "oolong-trec_coarse-L4096k-q22000227__wnat__s2"
+ ],
+ "kv_total_blocks": 81191,
+ "max_kv_peak_used_fraction": 0.20183,
+ "families_kv_full": [],
+ "families_with_preemptions": [],
+ "families_with_cached_evictions": [],
+ "max_root_latency_spread_s": 4.345,
+ "by_bucket": {
+  "oolong": {
+   "families": 22,
+   "median_root_s": 23.555,
+   "median_cache_hit_rate": 0.6028,
+   "max_kv_peak_used_fraction": 0.20183
+  }
+ }
+}
