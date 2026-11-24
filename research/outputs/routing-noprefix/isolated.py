@@ -7,22 +7,33 @@ One run of all 189 commit0 + Oolong families under JSQ, each alone on the 8 repl
     {family: {"T": optimal_s, "M": isolated JSQ root makespan (s),
               "req": {req_id: [start_s, e2e_s]}}}   (start relative to the family's birth)
 and checks M against optrouting's recorded JSQ isolated latency (jsq_median_s).
+
+    isolated.py [--prefix] [--work DIR]
+--prefix: prefix caching on, the data-prefix lengthened traces and pc-prefix1-active1; M is checked
+against data-prefix's root_median_s (per-family runs, empty cache). Families never share cache
+content (each has its own system prompt), so a family's predecessors only leave stale cache.
 """
 import csv, json, pathlib, sys, urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.argv = sys.argv[:1]
+args, sys.argv = sys.argv[1:], sys.argv[:1]
 import experiment as e  # noqa: E402
 oi = e.oi
-
-work = HERE / "work-commit0-oolong"
+prefix = "--prefix" in args
+work = pathlib.Path(args[args.index("--work") + 1]).resolve() if "--work" in args else HERE / "work-commit0-oolong"
+work.mkdir(parents=True, exist_ok=True)
+if prefix:
+    e.PREFIX[0] = True
+    e.BASE.update(name="pc11", config=e.REPO / "research/configs/routers/pc-prefix1-active1.yaml")
 e.load_families(work, ["commit0", "oolong"])
-out = work / "isolated-jsq-s42"
+out = work / f"isolated-{e.BASE['name']}-s42"
 if not (out / "workload.json").exists():
     c = oi.template()
     c["trace"] = {"format": "weka-dag", "path": str(work / "families.jsonl")}
-    c["serving"]["router"]["endpoint_picker_config"] = str(e.JSQ)
+    c["serving"]["router"]["endpoint_picker_config"] = str(e.BASE["config"])
+    assert c["serving"]["engine"]["enable_prefix_caching"] is False
+    c["serving"]["engine"]["enable_prefix_caching"] = prefix
     c["serving"]["cluster"]["replicas"] = e.GPUS
     c["run"]["seed"] = 42
     c["run"]["arrivals"] = {"mode": "fixed", "interval_s": oi.FAMILY_SPACING_S, "seed": 42}
@@ -39,11 +50,14 @@ assert set(times) == set(e.OPT)
 
 jsq_iso = {}
 for ds in ("commit0", "oolong"):
+    if prefix:
+        jsq_iso.update(e.OPT)  # data-prefix root_median_s under pc-prefix1-active1
+        break
     for row in csv.DictReader((oi.DATASETS[ds]["out"] / "root_e2e.csv").open()):
         jsq_iso[row["family"]] = float(row["jsq_median_s"])
 dev = sorted(abs(times[k]["M"] / jsq_iso[k] - 1) for k in times)
 print(f"{len(times)} families, {sum(len(v['req']) for v in times.values())} requests; isolated makespan vs "
-      f"optrouting JSQ isolated: median |dev| {100 * dev[len(dev) // 2]:.2f}%, max {100 * dev[-1]:.2f}%")
+      f"{'data-prefix isolated (pc-prefix1-active1)' if prefix else 'optrouting JSQ isolated'}: median |dev| {100 * dev[len(dev) // 2]:.2f}%, max {100 * dev[-1]:.2f}%")
 late = [(k, rid) for k, v in times.items() for rid, (s, d) in v["req"].items() if s > v["M"] + 1e-6]
 print(f"requests starting after their family's root makespan: {len(late)}")
 (work / "request_times.json").write_text(json.dumps(times))

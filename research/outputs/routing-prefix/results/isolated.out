@@ -1,0 +1,2 @@
+186 families, 56521 requests; isolated makespan vs data-prefix isolated (pc-prefix1-active1): median |dev| 0.00%, max 4.46%
+requests starting after their family's root makespan: 0

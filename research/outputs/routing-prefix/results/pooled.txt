@@ -1,0 +1,7 @@
+ctrl-uniform-pw2 pooled 42-46 (n 750) | med/mean/p99 1.996/2.078/4.689 vs pc11 1.920/1.996/4.051 | mean +4.1% p99 +15.7% | S +6.9% L +2.0% | per-seed mean +3.9 +6.4 +3.0 +2.8 +3.9
+geo-mar-a2-w1-pw2 pooled 42-46 (n 750) | med/mean/p99 1.761/1.837/3.350 vs pc11 1.920/1.996/4.051 | mean -8.0% p99 -17.3% | S -29.1% L +7.7% | per-seed mean -6.1 -9.8 -8.1 -7.6 -7.8
+geo-mar-a2-w1-pw4 pooled 42-46 (n 750) | med/mean/p99 1.766/1.835/3.062 vs pc11 1.920/1.996/4.051 | mean -8.1% p99 -24.4% | S -30.6% L +8.7% | per-seed mean -7.8 -9.4 -8.6 -7.4 -6.7
+geo-mar-a2-w4 pooled 42-46 (n 750) | med/mean/p99 1.792/1.892/3.907 vs pc11 1.920/1.996/4.051 | mean -5.2% p99 -3.6% | S -23.6% L +8.4% | per-seed mean -5.1 -6.7 -3.8 -6.9 -3.5
+pc11 pooled 42-46 (n 750) | med/mean/p99 1.920/1.996/4.051 vs pc11 1.920/1.996/4.051 | mean +0.0% p99 +0.0% | S +0.0% L +0.0% | per-seed mean +0.0 +0.0 +0.0 +0.0 +0.0
+rem-mar-a1-w1 pooled 42-46 (n 750) | med/mean/p99 1.865/1.919/3.697 vs pc11 1.920/1.996/4.051 | mean -3.8% p99 -8.7% | S -9.1% L +0.1% | per-seed mean -4.3 -6.0 -2.5 -2.8 -3.2
+size-mar-a2-w1-pw2 pooled 42-46 (n 750) | med/mean/p99 1.768/1.827/3.219 vs pc11 1.920/1.996/4.051 | mean -8.4% p99 -20.6% | S -27.4% L +5.7% | per-seed mean -8.9 -10.3 -7.1 -8.3 -7.3

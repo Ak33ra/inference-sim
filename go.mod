@@ -127,6 +127,7 @@ require (
 
 // The one permitted replace: the llm-d router fork keeps upstream's module path, so a replace is
 // the only way to substitute it (docs/contributing/llm-d-router-fork.md).
-// research/reserved-short: the same fork release, with header-profile-handler audited (patch in
-// research/outputs/routing-noprefix/llm-d-router-header-profile.patch).
+// research/reserved-short: the same fork release, with header-profile-handler audited and the
+// softreserve research plugins added (research/outputs/routing-noprefix/llm-d-router-research.patch;
+// research/outputs/routing-noprefix/setup_router_fork.sh recreates the directory).
 replace github.com/llm-d/llm-d-router => ./research/outputs/deps/llm-d-router-v1.0.0-blis.1-research

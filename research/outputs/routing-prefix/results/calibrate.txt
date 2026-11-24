@@ -1,0 +1,10 @@
+pc11 rate 0.14/s: mean slowdown 1.4853
+pc11 rate 0.224499/s: mean slowdown 2.0223
+pc11 rate 0.177285/s: mean slowdown 1.7167
+pc11 rate 0.36/s: mean slowdown 2.7675
+pc11 rate 0.284288/s: mean slowdown 2.3660
+pc11 rate 0.1995/s: mean slowdown 1.8754
+pc11 rate 0.211631/s: mean slowdown 1.9532
+pc11 rate 0.21797/s: mean slowdown 1.9957
+pc11 rate 0.22121/s: mean slowdown 2.0229
+target 2.0: rate 0.21797/s, pooled {"n": 750, "median": 1.9196014784481976, "mean": 1.9957393151494822, "p99": 4.051456722320312, "max": 5.416716969042962}

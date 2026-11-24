@@ -41,6 +41,12 @@ GPUS = 8
 EPP_FLAGS = ["--endpoint-selector=llm-d.ai/inference-serving=true", "--endpoint-target-ports=8000",
              "--allow-experimental-plugins=true"]
 MAX_SEQS = None  # --max-num-seqs: per-replica concurrency cap (None = the template's 1024)
+# --prefix (research, ROUTING_EXPERIMENT_PREFIX.md): prefix caching on, the lengthened traces and
+# isolated latencies of research/outputs/optrouting/data-prefix/, and pc-prefix1-active1 as the
+# baseline router (calibration and comparisons) in place of JSQ.
+PREFIX = [False]
+DATA_PREFIX = REPO / "research/outputs/optrouting/data-prefix"
+BASE = {"name": "jsq", "config": JSQ}
 
 
 def log(*a):
@@ -51,8 +57,42 @@ def rate_tag(rate):
     return f"{rate:.6g}"
 
 
+def load_prefix_families(work, datasets):
+    """--prefix: WORK/families.jsonl from the committed lengthened traces, and OPT = each family's
+    isolated root latency with prefix caching on (root_median_s)."""
+    lines, serving = [], None
+    for name in datasets:
+        text = subprocess.run(["zstd", "-dc", str(DATA_PREFIX / "traces" / f"{name}.jsonl.zst")],
+                              capture_output=True, text=True, check=True).stdout
+        lines += [l for l in text.splitlines() if l.strip()]
+        sub = DATA_PREFIX if name == "commit0" else DATA_PREFIX / name
+        rows = list(csv.DictReader((sub / "root_e2e.csv").open()))
+        assert not set(OPT) & {r["family"] for r in rows}, ("family id in two datasets", name)
+        OPT.update({r["family"]: float(r["root_median_s"]) for r in rows})
+        oi.DS = oi.DATASETS[name]
+        sv = {k: v for k, v in oi.template()["serving"].items() if k != "router"}
+        assert serving in (None, sv), ("datasets differ in serving", name)
+        serving = sv
+    assert {json.loads(l)["id"] for l in lines} == set(OPT) and len(lines) == len(OPT)
+    path = work / "families.jsonl"
+    if path.exists():
+        assert path.read_text().splitlines() == lines, "WORK holds a different family set; use a fresh --work"
+    else:
+        path.write_text("\n".join(lines) + "\n")
+    oi.DS = oi.DATASETS[datasets[0]]
+    log(f"{len(lines)} lengthened families from {', '.join(datasets)} (prefix caching on)")
+
+
 def load_families(work, datasets):
     """WORK/families.jsonl: every family of the chosen optrouting datasets, with their optima in OPT."""
+    setup = work / "setup.json"  # a work dir holds runs of one setup only
+    want = {"prefix": PREFIX[0]}
+    if setup.exists():
+        assert json.loads(setup.read_text()) == want, f"{work} was set up as {setup.read_text()}; use another --work"
+    else:
+        setup.write_text(json.dumps(want))
+    if PREFIX[0]:
+        return load_prefix_families(work, datasets)
     serving = None
     lines = []
     for name in datasets:
@@ -197,6 +237,7 @@ def run_one(work, router, router_cfg, rate, seed, tag=None, reserve=0, tiers=Non
             c["serving"]["router"]["epp_flags"] = EPP_FLAGS
         c["serving"]["cluster"]["replicas"] = GPUS
         assert c["serving"]["engine"]["enable_prefix_caching"] is False
+        c["serving"]["engine"]["enable_prefix_caching"] = PREFIX[0]
         if MAX_SEQS is not None:
             c["serving"]["engine"]["max_num_seqs"] = MAX_SEQS
         c["run"]["seed"] = seed
@@ -334,12 +375,12 @@ def evaluate(work, router, router_cfg, rate, seeds, jobs, short=None, tag=False,
 
 
 def calibrate(args, work):
-    """Bisect log(rate) under JSQ until the pooled trimmed mean slowdown hits each target."""
+    """Bisect log(rate) under the baseline router (JSQ; pc-prefix1-active1 with --prefix) until the pooled trimmed mean slowdown hits each target."""
     seen = {}
     def mean_at(rate):
         if rate not in seen:
-            seen[rate] = evaluate(work, "jsq", JSQ, rate, args.seeds, args.jobs)[1]
-            log(f"jsq rate {rate_tag(rate)}/s: mean slowdown {seen[rate]['pooled']['mean']:.4f}")
+            seen[rate] = evaluate(work, BASE["name"], BASE["config"], rate, args.seeds, args.jobs)[1]
+            log(f"{BASE['name']} rate {rate_tag(rate)}/s: mean slowdown {seen[rate]['pooled']['mean']:.4f}")
         return seen[rate]["pooled"]["mean"]
     grid = [float(rate_tag(args.lo * (args.hi / args.lo) ** (i / (args.grid - 1)))) for i in range(args.grid)]
     with cf.ThreadPoolExecutor(len(grid)) as ex:  # each point already runs its seeds in parallel
@@ -400,6 +441,8 @@ def main():
     p.add_argument("--out", type=pathlib.Path, help="default: data/ for commit0, else data-<datasets>/")
     p.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
     p.add_argument("--jobs", type=int, default=len(SEEDS), help="parallel runs per rate point")
+    p.add_argument("--prefix", action="store_true",
+                   help="prefix caching on, data-prefix traces and latencies, pc-prefix1-active1 baseline")
     p.add_argument("--max-num-seqs", type=int, help="per-replica max_num_seqs for `run` (default: template, 1024)")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("calibrate")
@@ -423,7 +466,11 @@ def main():
     if isinstance(args.datasets, str): args.datasets = args.datasets.split(",")
     bad = set(args.datasets) - set(oi.DATASETS)
     if bad or len(set(args.datasets)) != len(args.datasets): p.error(f"bad --datasets {args.datasets}")
+    if args.prefix:
+        PREFIX[0] = True
+        BASE.update(name="pc11", config=REPO / "research/configs/routers/pc-prefix1-active1.yaml")
     tag = "" if args.datasets == ["commit0"] else "-" + "-".join(args.datasets)
+    tag = tag + ("-prefix" if args.prefix else "")
     work = (args.work or HERE / f"work{tag}").resolve(); work.mkdir(parents=True, exist_ok=True)
     args.out = (args.out or HERE / f"data{tag}").resolve()
     OUT_DIR[0] = args.out

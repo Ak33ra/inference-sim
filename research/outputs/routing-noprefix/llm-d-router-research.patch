@@ -44,7 +44,7 @@
  	"prefill-filter":                   true,
 --- /dev/null
 +++ b/pkg/epp/framework/plugins/scheduling/research/softreserve/softreserve.go
-@@ -0,0 +1,475 @@
+@@ -0,0 +1,479 @@
 +/*
 +Copyright 2026 The llm-d Authors.
 +
@@ -348,6 +348,7 @@
 +//
 +//	relative: v = n + w * sum over in-flight j of max(0, q_j - q_x)   (x avoids smaller co-residents)
 +//	marginal: v = q_x * n + w * sum over in-flight j of q_j          (myopic slowdown cost of placing x)
++//	others:   v = sum over in-flight j of q_j                        (marginal without x's own term)
 +//
 +// With classWeights {S: 2, L: 1}, relative mode is research-class-penalty-scorer (S: v = n; L: v = n + w*s).
 +const SizeWeightType = "research-size-weight-scorer"
@@ -398,8 +399,8 @@
 +	if p.Weight < 0 {
 +		return nil, fmt.Errorf("'%s': weight must be >= 0", SizeWeightType)
 +	}
-+	if p.Mode != "relative" && p.Mode != "marginal" {
-+		return nil, fmt.Errorf("'%s': mode must be relative or marginal, got %q", SizeWeightType, p.Mode)
++	if p.Mode != "relative" && p.Mode != "marginal" && p.Mode != "others" {
++		return nil, fmt.Errorf("'%s': mode must be relative, marginal or others, got %q", SizeWeightType, p.Mode)
 +	}
 +	if len(p.ClassWeights) == 0 && (p.Alpha <= 0 || p.RefSeconds <= 0) {
 +		return nil, fmt.Errorf("'%s': give classWeights, or alpha > 0 and refSeconds > 0", SizeWeightType)
@@ -464,8 +465,11 @@
 +			}
 +		}
 +		x := n + s.p.Weight*sum
-+		if s.p.Mode == "marginal" {
++		switch s.p.Mode {
++		case "marginal":
 +			x = qx*n + s.p.Weight*sum
++		case "others":
++			x = sum
 +		}
 +		v[ep] = x
 +		if x > vmax {
@@ -522,7 +526,7 @@
 +}
 --- /dev/null
 +++ b/pkg/epp/framework/plugins/scheduling/research/softreserve/softreserve_test.go
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,215 @@
 +package softreserve
 +
 +import (
@@ -720,6 +724,12 @@
 +	}
 +	if got := mar.Score(ctx, objReq("x", "10"), []scheduling.Endpoint{a, b4}); !(got[a] > got[b4]) {
 +		t.Fatalf("marginal short: got %v", got)
++	}
++	// others: v = sum q_j only; a holds q 2, b holds nothing, so even a very short x avoids a.
++	oth := sizeScorer(t, `{"weight":1,"mode":"others","alpha":1,"refSeconds":100}`)
++	_ = oth.PreRequest(ctx, objReq("s1", "50"), sendTo(a))
++	if got := oth.Score(ctx, objReq("x", "10"), []scheduling.Endpoint{a, b4}); !(got[b4] > got[a]) {
++		t.Fatalf("others short: got %v", got)
 +	}
 +	mar.ResponseBody(ctx, objReq("s1", "50"), &requestcontrol.Response{EndOfStream: true}, nil)
 +	if len(mar.onEP["d/a"]) != 0 || len(mar.placed) != 0 {
