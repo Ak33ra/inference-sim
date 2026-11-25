@@ -2,6 +2,8 @@
 
 **Requests can get faster on average while their family finishes later.** Against FCFS, shortest-prefix-first produced this outcome in 82 of 945 matched family/seed observations. The reverse happened in 118 observations. Eight of the 82, and seven of the 118, changed by more than 1% on both metrics. Each of the 189 families appears under five arrival seeds.
 
+This page reports four root families per second. The follow-up repeats all three policies at eight and sixteen root families per second. [Higher arrival rates](arrival-rates.md)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
