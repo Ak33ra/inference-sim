@@ -20,6 +20,8 @@ Times are simulated seconds. Each policy and rate pools 283,095 request observat
 
 Shortest-prefix-first finished families sooner on average in two of five seeds at 8/s and four of five at 16/s. SPLIT increased all four means in all ten new seed comparisons. Its per-seed increase in mean family makespan ranged from 2.41% to 2.83% at 8/s and from 2.20% to 2.95% at 16/s.
 
+A follow-up at 16/s counts the admissions where FCFS had a shorter prompt waiting and tests how those opportunities change when a second cohort arrives. [Queue pressure and admission decisions](queue-pressure.md)
+
 ## Median and p99 elapsed time
 
 Each cell shows **median / p99** in simulated seconds. Both percentiles use the individual observations pooled across five seeds. At 8/s, shortest-prefix-first reduced median family makespan by 0.37 s versus FCFS and increased p99 by 4.23 s. At 16/s it reduced both by less than one second.
@@ -65,6 +67,8 @@ The higher rates compress the arrivals of a finite cohort. At 4/s the last famil
 | 16 | 132 | 46,405 | 15,186 | 32.7% |
 
 All 30 new replays completed 56,619 requests per run and passed verification against 58,479 source dependency edges per run. The inputs, executable, service-time oracle and serving configs matched the 4/s study. Within each seed, the policies had identical root arrivals. Across rates, root arrival times scaled with the rate to microsecond rounding. Independent replay of the ten new SPLIT decision logs verified seven-way JSQ, zero direct routes to the stealer and every longest-job steal.
+
+The engine also counts final-token KV allocations that fail on requests it subsequently marks complete. FCFS and shortest-prefix-first recorded zero at all three rates. SPLIT recorded three at 8/s (two on seed 42 and one on seed 45) and one at 16/s (seed 45).
 
 ## The same family at three loads
 
