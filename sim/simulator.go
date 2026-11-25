@@ -976,7 +976,7 @@ func (sim *Simulator) recordRequestCompletion(req *Request) {
 // sim.stepEvent here prevents future QueuedEvent INV-8 guards from seeing a stale
 // non-nil pointer and skipping their step-scheduling.
 func (sim *Simulator) Step(now int64) {
-	if sim.RunningBatch == nil && sim.WaitQ.Len() == 0 && !sim.hasAdmissionReady() {
+	if sim.RunningBatch == nil && sim.WaitQ.Len() == 0 && !sim.hasAdmissionReady() && !sim.hasExternalQueueWork() {
 		sim.stepEvent = nil
 		if sim.abortPending {
 			// The step after an abort that left nothing to run: it publishes the engine's
@@ -1590,7 +1590,7 @@ func (sim *Simulator) scheduleNextStep(now, currStepAdvance int64, remaining []*
 		// before this optimization. Clamped, the step fires AT the horizon, admits
 		// nothing, and the next step at horizon+1 ends the run with the clock at the
 		// horizon, exactly as the crawl did. Inert at the default unlimited horizon.
-		if (sim.WaitQ.Len() > 0 || sim.hasAdmissionReady()) && sim.loadingAdapter == "" {
+		if (sim.WaitQ.Len() > 0 || sim.hasAdmissionReady() || sim.hasExternalQueueWork()) && sim.loadingAdapter == "" {
 			if sim.canPark() {
 				sim.parkIdle(now+currStepAdvance, currStepAdvance)
 				return

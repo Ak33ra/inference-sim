@@ -38,6 +38,7 @@ type ClusterSimulator struct {
 	clusterEvents     ClusterEventQueue
 	seqCounter        int64
 	gateway           Gateway
+	localSplit        *LocalSplitGateway
 	daemonQueued      int            // daemon gateway callbacks in clusterEvents (they do not keep the run alive)
 	rejectedRequests  int            // INV-1: requests an admission check refused
 	routingRejections int            // INV-1: requests no endpoint could serve
@@ -781,6 +782,9 @@ func (c *ClusterSimulator) Run() error {
 
 			for i, m := range members {
 				c.afterInstanceEvent(m, before[i])
+			}
+			if c.localSplit != nil {
+				c.localSplit.afterEvent(inst, ev)
 			}
 		}
 

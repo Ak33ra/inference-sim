@@ -77,6 +77,9 @@ Example:
 		if err := validateSemiClosedFlags(cmd); err != nil {
 			logrus.Fatalf("%v", err)
 		}
+		if err := validateLocalSplitFlags(); err != nil {
+			logrus.Fatalf("%v", err)
+		}
 
 		// Validate required inputs (BC-6, BC-8). An agentic replay (#1937) reads its
 		// corpus instead of a TraceV2 file.
@@ -625,6 +628,14 @@ Example:
 		if err != nil {
 			logrus.Fatalf("research router: %v", err)
 		}
+		var localSplit *cluster.LocalSplitGateway
+		if localSplitServiceManifest != "" {
+			localSplit, err = cluster.NewLocalSplitGateway(gw, localSplitServiceManifest)
+			if err != nil {
+				logrus.Fatalf("%v", err)
+			}
+			gw = localSplit
+		}
 		cs.SetGateway(gw)
 		if semiClosed != nil {
 			cs.SetArrivalGate(semiClosed.Gate)
@@ -644,6 +655,11 @@ Example:
 		}
 
 		runErr := cs.Run()
+		if localSplit != nil && localSplitDecisions != "" {
+			if err := localSplit.WriteAudit(localSplitDecisions); err != nil {
+				logrus.Fatalf("local request-split audit: %v", err)
+			}
+		}
 		if researchGW != nil && researchRouterDecisions != "" {
 			if err := researchGW.WriteAudit(researchRouterDecisions); err != nil {
 				logrus.Fatalf("research router audit: %v", err)
@@ -930,6 +946,7 @@ func init() {
 	registerDetectorFlags(replayCmd)
 	registerAgentXReplayFlags(replayCmd)
 	registerSemiClosedReplayFlags(replayCmd)
+	registerLocalSplitFlags(replayCmd)
 
 	replayCmd.Flags().StringVar(&replaySessionMode, "session-mode", "fixed", `Session replay mode: "fixed" (pre-baked arrivals from trace), "closed-loop" (load-adaptive follow-ups via SessionManager), or "fixed-accumulate" (recorded arrivals + reconstructed accumulate-delta inputs; faithful replay of high-concurrency agentic corpora, #1692)`)
 	replayCmd.Flags().IntVar(&replayThinkTimeMs, "think-time-ms", 0, "Override think time between session rounds in milliseconds (0 = derive from trace inter-round arrival gaps; mutually exclusive with --think-time-dist; requires --session-mode closed-loop)")

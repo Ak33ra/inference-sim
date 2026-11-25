@@ -119,7 +119,8 @@ type Gateway struct {
 	// observe, set only by tests, sees each scrape ("scrape", endpoint), each request the router
 	// receives ("request", ID), each dispatch ("dispatch", "ID <context error>"), each rejection
 	// ("rejected", "ID kind time") and the usage of each completed response ("usage", "ID tokens").
-	observe func(kind, detail string)
+	observe            func(kind, detail string)
+	localSplitObserver func(cluster.LocalSplitEvent)
 	// responseHeaderObserved is a test hook for the response headers after the
 	// router's handling. The callback must copy the map if it retains it.
 	responseHeaderObserved func(requestID string, headers map[string]string)
@@ -169,11 +170,12 @@ type flight struct {
 	dispatched bool
 	// evictCh is the router's in-flight eviction signal for the request once it is dispatched
 	// (nil when the router never evicts): flow control closes it to revoke the request.
-	evictCh    <-chan struct{}
-	evicting   bool
-	headersOut bool
-	firstOut   bool
-	done       bool
+	evictCh         <-chan struct{}
+	evicting        bool
+	headersOut      bool
+	firstOut        bool
+	done            bool
+	routingInstance cluster.InstanceID
 }
 
 // Seed is the seed the router runs with. It is valid once the router has started.
@@ -567,6 +569,11 @@ func (g *Gateway) handleRequest(f *flight) {
 	}
 	g.router.Route(f.ctx, g.routeRequest(f), func(fl embed.Flight, d embed.Decision, rej *embed.Rejection) {
 		f.decided = true
+		if g.localSplitObserver != nil && rej == nil {
+			f.routingInstance = g.instanceAt(d.Endpoint).ID()
+			g.localSplitObserver(cluster.LocalSplitEvent{Kind: "route_decision", AtUs: g.host.Now(), RequestID: f.req.ID,
+				ArrivalUs: f.req.ArrivalTime, Instance: f.routingInstance, Scores: g.instanceScores(d.Scores)})
+		}
 		g.host.Schedule(g.host.Now(), PriorityRequest, false, func() { g.finishRequest(f, fl, d, rej) })
 	})
 	g.rt.co.settle()
@@ -832,6 +839,10 @@ func (g *Gateway) endResponse(f *flight, outcome cluster.DoneOutcome) {
 		f.fl.Terminate(termination(outcome))
 	}
 	g.flightsEnded++
+	if g.localSplitObserver != nil {
+		g.localSplitObserver(cluster.LocalSplitEvent{Kind: "routing_release", AtUs: g.host.Now(), RequestID: f.req.ID,
+			ArrivalUs: f.req.ArrivalTime, Instance: f.routingInstance, ReleaseReason: "completion"})
+	}
 	g.endFlight(f)
 	g.rt.co.settle()
 }

@@ -34,7 +34,40 @@ blis replay --scenario scenario.yaml --scenarios /path/to/scenarios \
 
 `router.json` contains `{"service_manifest":"/absolute/path/service.json"}`. Use the normal semi-closed replay and complete-drain flags for the input workload. The gateway validates manifest format, exact request/session/step, actual input/output lengths, and `MaxOutputLen=max(1,actual output length)`. It requires exactly eight compatible replicas. The direct CLI validates manifest identity and shape; binary, trace and engine provenance are enforced by this study runner, not by the gateway alone.
 
-## Results and checks
+## Native local queues with a work stealer
+
+The replay flags `--research-local-split-service-manifest service.json` and
+`--research-local-split-decisions decisions.json` enable a separate local-queue
+experiment. Leave `--research-router` unset and supply the stock llm-d JSQ
+configuration through the normal router flags. The existing study runner above
+still runs central SPLIT.
+
+llm-d routes requests to replicas 1–7. Each replica prepares its requests once
+and orders its native waiting queue by ascending calibrated service. Replica 0
+receives no direct routes. Its native batcher considers the largest never-started
+request across the seven queues whenever it has capacity. Ties use arrival time,
+then request ID. The native token budget, sequence limit, KV allocation, and
+head-of-line blocking determine admission. An infeasible head remains with its
+donor. Requests move only after successful native admission. Native preemption
+remains enabled, and previously started requests stay on their current replica.
+
+A steal releases the donor's stock router in-flight credit immediately. The
+embedded router exposes termination rather than a count-only handoff, so the
+adapter terminates the router-only flight with `Error` and removes it. The
+simulator continues the request and reports its actual successful completion.
+The stolen request produces no later response or second release in the router.
+Thus router response-termination statistics differ from client outcome metrics.
+
+The audit preserves actual event order, including stock `route_decision` events
+with scorer values and `routing_release` events with their donor and reason.
+`route` records the subsequent dispatch. `ready`, `admit`, `steal`, and `preempt`
+events reconstruct native waiting membership and effective ownership. Admission
+events include the candidate count, head ID, and minimum and maximum service.
+Renderer totals show preparation ownership. This mode requires eight homogeneous
+colocated replicas, cache disabled, complete-drain semi-closed replay, FCFS native
+preemption, and no other research scheduler, offload, speculation, or adapters.
+
+## Central study results and checks
 
 Each run retains raw native artifacts and an ordered gateway audit. Independent audit replay reconstructs every ready-set extreme, preparation endpoint and worker wait, actual admission time, completion, batch capacity and lifecycle reservation accounting. JSQ must exactly reproduce the frozen controls, except catalog path metadata. Both policies retain identical logical work, root arrivals, tools and dependencies.
 

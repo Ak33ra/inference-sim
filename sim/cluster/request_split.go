@@ -54,16 +54,21 @@ func NewRequestSplitGateway(manifestPath string, latencyUs int64) (*RequestSplit
 
 func newRequestSplitGateway(m requestServiceManifest, latencyUs int64) *RequestSplitGateway {
 	return &RequestSplitGateway{newSplitGateway(PolicyRequestSplit, latencyUs, func(req *sim.Request) (splitJob, error) {
-		r, ok := m.Requests[req.ID]
-		if !ok || r.RuntimeSessionID != req.SessionID || r.Step != req.RoundIndex {
-			return splitJob{}, fmt.Errorf("request-split unknown request identity %q", req.ID)
-		}
-		shape := m.Shapes[r.Shape]
-		if req.InputLen() != shape.InputTokens || len(req.OutputTokens) != shape.OutputTokens || req.MaxOutputLen != max(1, shape.OutputTokens) {
-			return splitJob{}, fmt.Errorf("request-split request %q differs from its calibrated input/output shape or output budget", req.ID)
-		}
-		return splitJob{priorityUs: shape.ServiceUs, jobKey: req.ID}, nil
+		service, err := m.service(req)
+		return splitJob{priorityUs: service, jobKey: req.ID}, err
 	})}
+}
+
+func (m requestServiceManifest) service(req *sim.Request) (int64, error) {
+	r, ok := m.Requests[req.ID]
+	if !ok || r.RuntimeSessionID != req.SessionID || r.Step != req.RoundIndex {
+		return 0, fmt.Errorf("request-split unknown request identity %q", req.ID)
+	}
+	shape := m.Shapes[r.Shape]
+	if req.InputLen() != shape.InputTokens || len(req.OutputTokens) != shape.OutputTokens || req.MaxOutputLen != max(1, shape.OutputTokens) {
+		return 0, fmt.Errorf("request-split request %q differs from its calibrated input/output shape or output budget", req.ID)
+	}
+	return shape.ServiceUs, nil
 }
 
 func ValidateRequestSplitDeployment(c DeploymentConfig) error {
