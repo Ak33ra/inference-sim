@@ -19,6 +19,12 @@ evidence, pair request latency with spawn-to-last-child time and family
 makespan on the same arrivals. The [earlier fork study](research/writeups/mega-policy-study/forks.md)
 defines the fork metric and reports results on the full mega trace.
 
+The [November 25 scheduling experiment](research/writeups/request-scheduling-fanout/README.md)
+compares JSQ/FCFS, shortest-prefix-first and request SPLIT with one longest-job
+work stealer. On the same 189 families at four arrivals per second, shortest-prefix-first
+reduced a family's mean request latency while increasing its makespan in 82 of 945
+matched family/seed observations. Its pooled mean family makespan differed from FCFS by 0.029%.
+
 The historical notes below cover the work through 2026-10-30.
 
 ## Objective and current status

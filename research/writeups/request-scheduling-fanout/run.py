@@ -1,0 +1,137 @@
+"""Replay the Commit0 and Oolong families under three request scheduling policies."""
+import argparse
+import concurrent.futures
+from dataclasses import replace
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(HERE.parent / "three-tier-routing"))
+import replicate as cohort
+from research.policy_study.run import digest, write_json
+from research.request_split.oracle import build_service_manifest, calibrate, engine_fingerprint
+from research.semiclosed.run import execute, prepare
+
+
+def run(study, path, seed, policy, args):
+    name = f"{policy}-s{seed}"
+    out = study / "runs" / name
+    config = cohort.oi.template()
+    config["trace"] = {"format": "weka-dag", "path": str(path)}
+    config["output"] = str(out)
+    config["serving"]["router"] = {"endpoint_picker_config": str(cohort.ROUTERS["jsq"])}
+    config["serving"]["scheduler"] = {"name": "sjf" if policy == "sjf" else "fcfs"}
+    config["run"] = {"seed": seed, "series_interval_s": 1,
+                     "arrivals": {"mode": "poisson", "rate_per_s": args.rate, "seed": seed}}
+    config["catalog"] = os.environ["BLIS_CATALOG"]
+    config["registry"] = os.environ["BLIS_REGISTRY"]
+    config_path = study / f"{name}.json"
+    if out.exists():
+        raise ValueError(f"{out} already exists. Use a fresh study directory or select unfinished arms/seeds.")
+    write_json(config_path, config)
+    plan = prepare(config_path)
+    commands = list(plan.commands)
+    # Keep a single immutable simulator executable for the entire experiment.
+    commands[1] = ("ln", "-s", str(args.binary), str(out / "blis"))
+    if policy == "split":
+        commands[2] += ("--research-local-split-service-manifest", str(study / "service.json"),
+                        "--research-local-split-decisions", str(out / "steals.json"))
+    if execute(replace(plan, commands=tuple(commands))):
+        raise RuntimeError(f"replay failed: {out}")
+
+
+def reuse_oracle(source, study, binary, control_config, control):
+    """Recheck an independently calibrated oracle on the loaded experiment's engine."""
+    manifest = json.loads(source.read_bytes())
+    config = json.loads(control_config.read_bytes())
+    if manifest["engine_sha256"] != engine_fingerprint(config):
+        raise ValueError("Calibration and study engine configurations differ")
+    work = json.loads((control / "workload.json").read_bytes())
+    references = manifest["requests"]
+    if len(references) != len(work["requests"]):
+        raise ValueError("Calibration and study request counts differ")
+    for req in work["requests"]:
+        expected = {"trace_id": req["trace_id"], "session_id": req["session_id"],
+                    "runtime_session_id": req["trace_id"] + "/" + req["session_id"], "step": req["step"],
+                    "shape": f"{req['prompt_tokens']}/{req['output_tokens']}"}
+        if references.get(req["request_id"]) != expected:
+            raise ValueError(f"Calibration identity or shape differs for {req['request_id']}")
+    shapes = sorted(manifest["shapes"].values(), key=lambda row: row["service_us"])
+    samples = [shapes[(len(shapes) - 1) * i // 32] for i in range(33)]
+    measured = calibrate(study / "oracle-check", binary, config,
+                         [(r["input_tokens"], r["output_tokens"]) for r in samples])
+    for key, row in measured.items():
+        if row["service_us"] != manifest["shapes"][key]["service_us"]:
+            raise ValueError(f"Isolated service differs on the study binary for {key}")
+    shutil.copyfile(source, study / "service.json")
+    write_json(study / "oracle-reuse.json", {"source": str(source), "source_sha256": digest(source),
+               "binary_sha256": digest(binary), "matching_probe_shapes": len(measured)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("study", type=Path)
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--rate", type=float, default=4.0, help="Poisson family arrivals per second")
+    parser.add_argument("--reuse-oracle", type=Path, help="Validated service.json from the same cohort and engine")
+    parser.add_argument("--seeds", nargs="+", type=int, default=cohort.SEEDS)
+    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split"), default=["fcfs", "sjf", "split"])
+    parser.add_argument("--jobs", type=int, default=2)
+    args = parser.parse_args()
+    if args.jobs < 1 or len(set(args.arms)) != len(args.arms) or len(set(args.seeds)) != len(args.seeds):
+        parser.error("Specify a positive job count and unique arms and seeds.")
+    study = args.study.resolve()
+    args.binary = args.binary.resolve(strict=True)
+    study.mkdir(parents=True, exist_ok=True)
+    signature = {"binary_sha256": digest(args.binary), "rate": args.rate,
+                 "catalog": str(Path(os.environ["BLIS_CATALOG"]).resolve()),
+                 "registry": str(Path(os.environ["BLIS_REGISTRY"]).resolve())}
+    for key in ("catalog", "registry"):
+        signature[key + "_commit"] = subprocess.check_output(
+            ["git", "-C", signature[key], "rev-parse", "HEAD"], text=True).strip()
+    signature_path = study / "settings.json"
+    if signature_path.exists() and json.loads(signature_path.read_text()) != signature:
+        raise ValueError("Study settings differ. Choose a fresh directory.")
+    write_json(signature_path, signature)
+    (study / "runs").mkdir(exist_ok=True)
+    families = cohort.load_families(study)
+    traces = {s: cohort.trace(study, families, s, False) for s in args.seeds}
+    jobs = [(s, p) for s in args.seeds for p in args.arms]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        results = []
+        if "split" in args.arms and not (study / "service.json").is_file():
+            first = args.seeds[0]
+            control = study / "runs" / f"fcfs-s{first}"
+            if (first, "fcfs") in jobs:
+                jobs.remove((first, "fcfs"))
+            if not (control / "verification.json").is_file():
+                baseline = pool.submit(run, study, traces[first], first, "fcfs", args)
+                # Fill idle slots with policies that do not consume the oracle.
+                initial = [job for job in jobs if job[1] != "split"][:args.jobs - 1]
+                for seed, policy in initial:
+                    results.append(pool.submit(run, study, traces[seed], seed, policy, args))
+                    jobs.remove((seed, policy))
+                baseline.result()
+            if not json.loads((control / "verification.json").read_text())["verified"]:
+                raise ValueError("FCFS calibration control failed verification")
+            config_path = study / f"fcfs-s{first}.json"
+            if args.reuse_oracle:
+                reuse_oracle(args.reuse_oracle.resolve(strict=True), study, args.binary, config_path, control)
+            else:
+                manifest, _ = build_service_manifest(study / "oracle", args.binary,
+                    {"output": str(control), "config": str(config_path)}, digest(traces[first]))
+                write_json(study / "service.json", manifest)
+        results.extend(pool.submit(run, study, traces[seed], seed, policy, args) for seed, policy in jobs)
+        for result in concurrent.futures.as_completed(results):
+            result.result()
+
+
+if __name__ == "__main__":
+    main()
