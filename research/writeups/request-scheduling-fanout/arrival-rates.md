@@ -4,7 +4,7 @@ Shortest-prefix-first changed mean family makespan by less than 0.03% versus FCF
 
 ## Mean elapsed time
 
-Times are simulated seconds. Each policy and rate pools 283,095 request observations, 11,195 sessions, 800 multi-child forks and 945 family observations across seeds 42–46. Family makespan runs from root arrival to the family's last completion. [Per-seed means and p99s](arrival-rate-seeds.csv)
+Times are simulated seconds. Each policy and rate pools 283,095 request observations, 11,195 sessions, 800 multi-child forks and 945 family observations across seeds 42–46. Family makespan runs from root arrival to the family's last completion. [Per-seed means, medians and p99s](arrival-rate-seeds.csv)
 
 | Root families/s | Policy | Request E2E | Session | Multi-child fork | Family makespan | Family change vs. FCFS |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: |
@@ -20,18 +20,23 @@ Times are simulated seconds. Each policy and rate pools 283,095 request observat
 
 Shortest-prefix-first finished families sooner on average in two of five seeds at 8/s and four of five at 16/s. SPLIT increased all four means in all ten new seed comparisons. Its per-seed increase in mean family makespan ranged from 2.41% to 2.83% at 8/s and from 2.20% to 2.95% at 16/s.
 
-## Tail latency
+## Median and p99 elapsed time
 
-Pooled p99 in simulated seconds. SPLIT had the lowest p99 fork duration and the highest p99 family makespan at both new rates.
+Each cell shows **median / p99** in simulated seconds. Both percentiles use the individual observations pooled across five seeds. At 8/s, shortest-prefix-first reduced median family makespan by 0.37 s versus FCFS and increased p99 by 4.23 s. At 16/s it reduced both by less than one second.
 
 | Root families/s | Policy | Request E2E | Session | Multi-child fork | Family makespan |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 8 | FCFS | 35.855 | 870.29 | 742.77 | 1,260.38 |
-| 8 | Shortest prefix first | 35.854 | 870.76 | 744.46 | 1,264.61 |
-| 8 | SPLIT | 36.975 | 900.74 | 739.10 | 1,282.73 |
-| 16 | FCFS | 36.128 | 873.36 | 744.45 | 1,267.03 |
-| 16 | Shortest prefix first | 36.141 | 871.94 | 744.48 | 1,266.05 |
-| 16 | SPLIT | 37.178 | 903.85 | 741.88 | 1,286.96 |
+| 4 | FCFS | 1.398 / 35.348 | 90.50 / 868.07 | 164.42 / 738.50 | 498.43 / 1,254.06 |
+| 4 | Shortest prefix first | 1.400 / 35.324 | 90.48 / 866.90 | 166.51 / 738.97 | 496.14 / 1,254.46 |
+| 4 | SPLIT | 1.451 / 36.721 | 92.42 / 887.25 | 178.63 / 740.28 | 504.77 / 1,280.13 |
+| 8 | FCFS | 1.447 / 35.855 | 92.08 / 870.29 | 164.55 / 742.77 | 502.50 / 1,260.38 |
+| 8 | Shortest prefix first | 1.448 / 35.854 | 92.01 / 870.76 | 165.21 / 744.46 | 502.13 / 1,264.61 |
+| 8 | SPLIT | 1.527 / 36.975 | 95.29 / 900.74 | 182.96 / 739.10 | 519.64 / 1,282.73 |
+| 16 | FCFS | 1.487 / 36.128 | 92.76 / 873.36 | 164.81 / 744.45 | 506.62 / 1,267.03 |
+| 16 | Shortest prefix first | 1.480 / 36.141 | 92.96 / 871.94 | 164.40 / 744.48 | 505.85 / 1,266.05 |
+| 16 | SPLIT | 1.540 / 37.178 | 95.31 / 903.85 | 181.06 / 741.88 | 517.38 / 1,286.96 |
+
+SPLIT had the highest median and p99 for both session time and family makespan at every rate. At 8/s its median fork lasted 11.2% longer than under FCFS, while its p99 fork was 0.49% shorter. At 16/s the corresponding changes were +9.9% and −0.35%.
 
 ## Faster requests in slower families
 

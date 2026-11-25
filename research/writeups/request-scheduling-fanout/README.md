@@ -18,11 +18,13 @@ FCFS had the lowest pooled mean request latency and session time. Shortest-prefi
 
 SPLIT increased all four means on every seed. Compared with FCFS, its pooled mean request latency rose 2.40%, mean session time rose 2.27%, mean fork time rose 1.83% and mean family makespan rose 2.49%. The paired increase in mean family makespan ranged from 2.15% to 2.72%.
 
-| Policy | p99 request E2E | p99 session | p99 multi-child fork | p99 family |
+Each cell below shows **median / p99** in simulated seconds, pooled across all five seeds.
+
+| Policy | Request E2E | Session | Multi-child fork | Family makespan |
 | --- | ---: | ---: | ---: | ---: |
-| JSQ / FCFS | 35.348 | 868.07 | 738.50 | 1,254.06 |
-| JSQ / shortest prefix first | 35.324 | 866.90 | 738.97 | 1,254.46 |
-| JSQ / SPLIT with work stealing | 36.721 | 887.25 | 740.28 | 1,280.13 |
+| JSQ / FCFS | 1.398 / 35.348 | 90.50 / 868.07 | 164.42 / 738.50 | 498.43 / 1,254.06 |
+| JSQ / shortest prefix first | 1.400 / 35.324 | 90.48 / 866.90 | 166.51 / 738.97 | 496.14 / 1,254.46 |
+| JSQ / SPLIT with work stealing | 1.451 / 36.721 | 92.42 / 887.25 | 178.63 / 740.28 | 504.77 / 1,280.13 |
 
 ![Paired changes in request latency and family makespan relative to FCFS](family-changes.png)
 

@@ -24,6 +24,7 @@ from research.semiclosed.verify_dag import verify
 POLICIES = ("fcfs", "sjf", "split")
 SEEDS = range(42, 47)
 KINDS = ("request", "session", "fork", "family")
+STATISTICS = ("mean_s", "p50_s", "p99_s")
 
 
 def require(condition, message):
@@ -38,6 +39,7 @@ def distribution(values):
     low = math.floor(index)
     high = math.ceil(index)
     return {"count": len(values), "mean_s": statistics.fmean(values),
+            "p50_s": statistics.median(values),
             "p99_s": values[low] + (values[high] - values[low]) * (index - low)}
 
 
@@ -214,7 +216,7 @@ def analyze(study):
             for policy in POLICIES[1:]:
                 base = stats_index[seed, "fcfs", kind]
                 candidate = stats_index[seed, policy, kind]
-                for statistic in ("mean_s", "p99_s"):
+                for statistic in STATISTICS:
                     paired.append({"seed": seed, "policy": policy, "kind": kind,
                                    "statistic": statistic, "fcfs_s": base[statistic],
                                    "policy_s": candidate[statistic],
@@ -252,7 +254,7 @@ def analyze(study):
         for policy in POLICIES:
             pooled = [value for seed in SEEDS for value in runs[seed, policy]["objects"][kind].values()]
             row = {"policy": policy, "kind": kind, **distribution(pooled)}
-            for statistic in ("mean_s", "p99_s"):
+            for statistic in STATISTICS:
                 values = [stats_index[seed, policy, kind][statistic] for seed in SEEDS]
                 row.update({f"seed_{statistic}_median": statistics.median(values),
                             f"seed_{statistic}_min": min(values), f"seed_{statistic}_max": max(values)})
@@ -273,9 +275,10 @@ def analyze(study):
         "session": "last request completion minus first request arrival, seconds",
         "fork": "last direct child-session completion minus root spawn completion; at least two children; seconds",
         "family": "last family request completion minus root birth, seconds",
+        "p50": "median, averaging the two middle observations for even counts",
         "p99": "linear interpolation at (n - 1) * 0.99",
         "paired_change": "100 * (policy statistic / same-seed FCFS statistic - 1); negative is faster",
-        "aggregate": "mean/p99 pool all five seed-object observations; seed medians/ranges are separate; no independence claim",
+        "aggregate": "mean, p50 and p99 pool observations across all five seeds; seed medians/ranges are separate; no independence claim",
         "queue": "scheduler-step gauge; bin values are time-weighted means; counts of mean>=2 engine-bins are not event counts or time spent with >=2 waiting",
         "discordance": "each family compares its own mean request elapsed time and whole-family elapsed time versus FCFS; all nine strict direction combinations; aggregate counts repeated family-seed observations"},
         "audits": audits, "aggregate": aggregate,
