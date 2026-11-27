@@ -164,6 +164,15 @@ def read_run(study, policy, seed, prefix_caching=False):
                  json.dumps(sorted(roots.items())).encode()).hexdigest(),
              "arrivals": workload["arrivals"], "preemptions": metrics["preemption_count"],
              "verified": True, "prefix_caching": prefix_caching}
+    if prefix_caching:
+        engines = metrics["server_series"]["engines"]
+        hits = sum(sum(e["prompt_tokens_local_cache_hit"]) for e in engines)
+        computed = sum(sum(e["prompt_tokens_local_compute"]) for e in engines)
+        total = verification["source_totals"]["prompt_tokens"]
+        require(hits + computed == total, "local prefix hits and compute differ from source prompt tokens")
+        require(math.isclose(hits / total, metrics["cache_hit_rate"]), "prompt hit rate differs from engine")
+        audit.update(prompt_tokens_local_cache_hit=hits, prompt_tokens_local_compute=computed,
+                     prompt_token_hit_rate=hits / total)
     objects = elapsed_objects(workload)
     audit["multi_child_forks"] = len(objects["fork"])
     audit["families_with_multi_child_forks"] = len({key[0] for key in objects["fork"]})

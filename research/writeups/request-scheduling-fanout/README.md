@@ -6,6 +6,8 @@ This page reports four root families per second. The follow-up repeats all three
 
 A separate comparison gives each replica the exact prefill and decode size of every waiting request. [Clairvoyant request SJF and family makespan](oracle-sjf.md)
 
+With prefix caching enabled, the replica can prioritize the prompt with the fewest tokens left to compute after local cache hits. [Cache-aware SPF with JSQ](cached-spf.md)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
