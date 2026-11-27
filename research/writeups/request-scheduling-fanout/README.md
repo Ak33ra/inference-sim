@@ -4,6 +4,8 @@
 
 This page reports four root families per second. The follow-up repeats all three policies at eight and sixteen root families per second. [Higher arrival rates](arrival-rates.md)
 
+A separate comparison gives each replica the exact prefill and decode size of every waiting request. [Clairvoyant request SJF and family makespan](oracle-sjf.md)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
