@@ -1,4 +1,4 @@
-"""Verify and compare the 189-family FCFS/SJF/local-SPLIT study offline.
+"""Verify and compare the 189-family request scheduling study offline.
 
 Usage: python3 research/writeups/request-scheduling-fanout/analyze.py STUDY_DIR
 Outputs are written to STUDY_DIR/analysis. No simulator is launched.
@@ -21,7 +21,7 @@ from verify_steals import verify_audit
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.semiclosed.verify_dag import verify
 
-POLICIES = ("fcfs", "sjf", "split")
+POLICIES = ("fcfs", "sjf", "split", "oracle-sjf")
 SEEDS = range(42, 47)
 KINDS = ("request", "session", "fork", "family")
 STATISTICS = ("mean_s", "p50_s", "p99_s")
@@ -126,12 +126,15 @@ def read_run(study, policy, seed):
     for field in ("cancelled_requests", "context_overflow_requests", "failed_requests"):
         require(metrics.get(field, 0) == 0, f"nonzero {field}")
     serving = config["serving"]
-    require(serving["scheduler"]["name"] == ("sjf" if policy == "sjf" else "fcfs"), "wrong native scheduler")
+    require(serving["scheduler"]["name"] == ("sjf" if policy in ("sjf", "oracle-sjf") else "fcfs"),
+            "wrong native scheduler")
     commands = json.loads((path / "commands.json").read_text())
     replays = [command for command in commands if "replay" in command]
     require(len(replays) == 1, "expected one saved replay command")
     split_enabled = "--research-local-split-service-manifest" in replays[0]
     require(split_enabled == (policy == "split"), "local SPLIT flag differs from policy label")
+    require(("--research-request-sjf-service-manifest" in replays[0]) == (policy == "oracle-sjf"),
+            "oracle request SJF flag differs from policy label")
     require(serving["cluster"]["replicas"] == 8 and serving["cluster"]["tp"] == 1,
             "expected eight TP1 replicas")
     require(serving["engine"]["enable_prefix_caching"] is False, "prefix caching enabled")
@@ -181,11 +184,13 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def analyze(study):
+def analyze(study, policies=("fcfs", "sjf", "split")):
+    require(len(policies) >= 2 and policies[0] == "fcfs" and len(policies) == len(set(policies)),
+            "specify FCFS first, followed by distinct comparison policies")
     runs, audits, queues, seed_stats = {}, [], [], []
     source_hash = hardware = None
     for seed in SEEDS:
-        for policy in POLICIES:
+        for policy in policies:
             run = read_run(study, policy, seed)
             runs[seed, policy] = run
             audit = run["audit"]
@@ -213,7 +218,7 @@ def analyze(study):
     paired = []
     for seed in SEEDS:
         for kind in KINDS:
-            for policy in POLICIES[1:]:
+            for policy in policies[1:]:
                 base = stats_index[seed, "fcfs", kind]
                 candidate = stats_index[seed, policy, kind]
                 for statistic in STATISTICS:
@@ -224,7 +229,7 @@ def analyze(study):
     discordance, family_pairs = [], []
     for seed in SEEDS:
         baseline = runs[seed, "fcfs"]
-        for policy in POLICIES[1:]:
+        for policy in policies[1:]:
             candidate = runs[seed, policy]
             counts = {f"request_{request}_family_{family}": 0
                       for request in ("faster", "tied", "slower")
@@ -244,14 +249,14 @@ def analyze(study):
                     "policy_family_s": new_family, "mean_request_change_pct": change(new_request, old_request),
                     "family_change_pct": change(new_family, old_family)})
             discordance.append({"seed": seed, "policy": policy, "families": 189, **counts})
-    for policy in POLICIES[1:]:
+    for policy in policies[1:]:
         members = [r for r in discordance if r["policy"] == policy]
         discordance.append({"seed": "pooled_family_seed_observations", "policy": policy,
                             **{key: sum(r[key] for r in members) for key in members[0] if key not in ("seed", "policy")}})
 
     aggregate = []
     for kind in KINDS:
-        for policy in POLICIES:
+        for policy in policies:
             pooled = [value for seed in SEEDS for value in runs[seed, policy]["objects"][kind].values()]
             row = {"policy": policy, "kind": kind, **distribution(pooled)}
             for statistic in STATISTICS:
@@ -290,8 +295,9 @@ def analyze(study):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("study_dir", type=Path)
+    parser.add_argument("--arms", choices=POLICIES, nargs="+", default=["fcfs", "sjf", "split"])
     args = parser.parse_args()
     try:
-        print(analyze(args.study_dir.resolve()))
+        print(analyze(args.study_dir.resolve(), args.arms))
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"analysis failed: {error}\n")

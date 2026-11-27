@@ -65,6 +65,23 @@ func TestDAGForkJoinAndTokenConservation(t *testing.T) {
 	}
 }
 
+func TestRequestServiceTimesBindsBothLengths(t *testing.T) {
+	x, err := NewReplay(loadDAGTest(t, forkDAG), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs := map[string]int64{"65/2": 23, "64/0": 11, "64/3": 28, "65/1": 17}
+	got, err := x.RequestServiceTimes(costs)
+	want := map[string]int64{"f/0": 23, "f/2": 11, "f/1": 28, "f/3": 17}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("service sizes = %v, err = %v", got, err)
+	}
+	delete(costs, "64/3")
+	if _, err := x.RequestServiceTimes(costs); err == nil || !strings.Contains(err.Error(), "64/3") {
+		t.Fatalf("missing calibration: %v", err)
+	}
+}
+
 func TestCausalTiersChargePromptsAtAdmissionAndOutputsAfterCompletion(t *testing.T) {
 	c := loadDAGTest(t, forkDAG)
 	x, err := NewReplay(c, Config{CausalTiers: &CausalTierConfig{

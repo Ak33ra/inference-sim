@@ -75,6 +75,19 @@ func ValidateRequestSplitDeployment(c DeploymentConfig) error {
 	return validateSplitDeployment(c, PolicyRequestSplit)
 }
 
+// LoadRequestServiceTimes extracts the calibrated shape costs for local oracle SJF.
+func LoadRequestServiceTimes(path string) (map[string]int64, error) {
+	m, err := loadRequestServiceManifest(path)
+	if err != nil {
+		return nil, err
+	}
+	shapes := make(map[string]int64, len(m.Shapes))
+	for key, shape := range m.Shapes {
+		shapes[key] = shape.ServiceUs
+	}
+	return shapes, nil
+}
+
 func loadRequestServiceManifest(path string) (requestServiceManifest, error) {
 	var m requestServiceManifest
 	f, err := os.Open(path)

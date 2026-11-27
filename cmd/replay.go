@@ -31,6 +31,8 @@ var (
 	replayThinkTimeDist string // distribution spec for think time (e.g. "lognormal:mu=2.0,sigma=0.6,min=3s,max=30s")
 	// saturationReport is declared in root.go and shared across run, replay, observe
 
+	requestSJFManifest string
+
 	replayConcurrentSessions int  // >0 enables fixed-pool closed-loop replay (N concurrent sessions)
 	replayTotalSessions      int  // total sessions to replay when pooling (0 = corpus size)
 	replayShuffleCorpus      bool // randomize corpus step order (pool mode only; seeded from --seed) (#1480)
@@ -621,6 +623,22 @@ Example:
 				logrus.Fatalf("%v", err)
 			}
 		}
+		if requestSJFManifest != "" {
+			if semiClosed == nil || scheduler != "sjf" || researchSchedulerMode != "" ||
+				localSplitServiceManifest != "" || researchRouter != "" ||
+				prefillInstances > 0 || decodeInstances > 0 || encodeInstances > 0 {
+				logrus.Fatal("oracle request SJF requires semi-closed replay, --scheduler sjf, co-located serving and stock routing")
+			}
+			shapes, err := cluster.LoadRequestServiceTimes(requestSJFManifest)
+			if err != nil {
+				logrus.Fatalf("oracle request SJF manifest: %v", err)
+			}
+			config.ResearchRequestServiceUs, err = semiClosed.RequestServiceTimes(shapes)
+			if err != nil {
+				logrus.Fatalf("oracle request SJF: %v", err)
+			}
+			logrus.Infof("Oracle request SJF: ranked %d requests by calibrated prefill/decode service time", len(config.ResearchRequestServiceUs))
+		}
 		cs = cluster.NewClusterSimulator(config, cluster.NewSliceRequestSource(requests), onRequestDone)
 		// INV-13: the router the trace was recorded with, unless the command line names one.
 		router := reconcileReplayRouter(cmd, traceData.Header.Router)
@@ -947,6 +965,7 @@ func init() {
 	registerAgentXReplayFlags(replayCmd)
 	registerSemiClosedReplayFlags(replayCmd)
 	registerLocalSplitFlags(replayCmd)
+	replayCmd.Flags().StringVar(&requestSJFManifest, "research-request-sjf-service-manifest", "", "With --scheduler sjf, rank each ready request by the calibrated isolated service time for its prompt and output lengths")
 
 	replayCmd.Flags().StringVar(&replaySessionMode, "session-mode", "fixed", `Session replay mode: "fixed" (pre-baked arrivals from trace), "closed-loop" (load-adaptive follow-ups via SessionManager), or "fixed-accumulate" (recorded arrivals + reconstructed accumulate-delta inputs; faithful replay of high-concurrency agentic corpora, #1692)`)
 	replayCmd.Flags().IntVar(&replayThinkTimeMs, "think-time-ms", 0, "Override think time between session rounds in milliseconds (0 = derive from trace inter-round arrival gaps; mutually exclusive with --think-time-dist; requires --session-mode closed-loop)")

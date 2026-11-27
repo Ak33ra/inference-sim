@@ -64,7 +64,8 @@ func (eq *EventQueue) Pop() any {
 // Sub-configs are embedded so fields are accessible via promotion
 // (e.g., cfg.TotalKVBlocks resolves to cfg.KVCacheConfig.TotalKVBlocks).
 type SimConfig struct {
-	ResearchScheduler *ResearchSchedulerRuntime
+	ResearchScheduler        *ResearchSchedulerRuntime
+	ResearchRequestServiceUs map[string]int64 // Positive isolated service time for every replay request.
 	// Simulation control (no sub-config — no factory uses only these)
 	Horizon int64
 	Seed    int64
@@ -297,7 +298,14 @@ func NewSimulator(cfg SimConfig, kvStore KVStore, latencyModel LatencyModel) (*S
 		s.serverSeries = newServerSeries(cfg.ServerSeriesIntervalUs)
 	}
 	s.rng = NewPartitionedRNG(NewSimulationKey(cfg.Seed))
-	s.scheduler = NewScheduler(cfg.Scheduler)
+	if cfg.ResearchRequestServiceUs != nil {
+		if cfg.Scheduler != "sjf" {
+			return nil, fmt.Errorf("request service times require the sjf scheduler")
+		}
+		s.scheduler = &SJFScheduler{serviceUs: cfg.ResearchRequestServiceUs}
+	} else {
+		s.scheduler = NewScheduler(cfg.Scheduler)
+	}
 
 	if err := cfg.Frontend.Validate(); err != nil {
 		return nil, fmt.Errorf("NewSimulator: %w", err)

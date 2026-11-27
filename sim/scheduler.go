@@ -39,14 +39,20 @@ func (p *PriorityFCFSScheduler) OrderQueue(reqs []*Request, _ int64) {
 	})
 }
 
-// SJFScheduler sorts requests by input token count (ascending, shortest first),
-// then by arrival time (ascending), then by ID (ascending) for determinism.
+// SJFScheduler sorts by input token count, or by calibrated service time when
+// provided by a research replay. Ties use arrival time, then request ID.
 // Warning: SJF can cause starvation for long requests under sustained load.
-type SJFScheduler struct{}
+type SJFScheduler struct {
+	serviceUs map[string]int64 // Optional fixed sizes from an isolated-service replay.
+}
 
 func (s *SJFScheduler) OrderQueue(reqs []*Request, _ int64) {
+	size := (*Request).InputLen
+	if s.serviceUs != nil {
+		size = func(r *Request) int64 { return s.serviceUs[r.ID] }
+	}
 	sort.SliceStable(reqs, func(i, j int) bool {
-		li, lj := reqs[i].InputLen(), reqs[j].InputLen()
+		li, lj := size(reqs[i]), size(reqs[j])
 		if li != lj {
 			return li < lj
 		}

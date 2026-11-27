@@ -169,6 +169,21 @@ func (x *Replay) schedule(i int, due int64) *sim.Request {
 	return s.request
 }
 
+// RequestServiceTimes binds calibrated prompt/output lengths to the IDs in this replay.
+// Multiple copies of a workload share one calibration per distinct shape.
+func (x *Replay) RequestServiceTimes(shapes map[string]int64) (map[string]int64, error) {
+	sizes := make(map[string]int64, len(x.corpus.requests))
+	for _, r := range x.corpus.requests {
+		shape := fmt.Sprintf("%d/%d", r.prompt, r.output)
+		size := shapes[shape]
+		if size <= 0 {
+			return nil, fmt.Errorf("request %q has no calibrated service time for shape %s", r.id, shape)
+		}
+		sizes[r.id] = size
+	}
+	return sizes, nil
+}
+
 func saturatedAdd(a, b int64) int64 {
 	if b > math.MaxInt64-a {
 		return math.MaxInt64

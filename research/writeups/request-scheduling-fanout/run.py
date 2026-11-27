@@ -1,4 +1,4 @@
-"""Replay the Commit0 and Oolong families under three request scheduling policies."""
+"""Replay the Commit0 and Oolong families under the selected request scheduling policies."""
 import argparse
 import concurrent.futures
 from dataclasses import replace
@@ -18,6 +18,8 @@ from research.policy_study.run import digest, write_json
 from research.request_split.oracle import build_service_manifest, calibrate, engine_fingerprint
 from research.semiclosed.run import execute, prepare
 
+ORACLE_POLICIES = {"split", "oracle-sjf"}
+
 
 def run(study, path, seed, policy, args):
     name = f"{policy}-s{seed}"
@@ -26,7 +28,7 @@ def run(study, path, seed, policy, args):
     config["trace"] = {"format": "weka-dag", "path": str(path)}
     config["output"] = str(out)
     config["serving"]["router"] = {"endpoint_picker_config": str(cohort.ROUTERS["jsq"])}
-    config["serving"]["scheduler"] = {"name": "sjf" if policy == "sjf" else "fcfs"}
+    config["serving"]["scheduler"] = {"name": "sjf" if policy in ("sjf", "oracle-sjf") else "fcfs"}
     config["run"] = {"seed": seed, "series_interval_s": 1,
                      "arrivals": {"mode": "poisson", "rate_per_s": args.rate, "seed": seed}}
     config["catalog"] = os.environ["BLIS_CATALOG"]
@@ -42,6 +44,8 @@ def run(study, path, seed, policy, args):
     if policy == "split":
         commands[2] += ("--research-local-split-service-manifest", str(study / "service.json"),
                         "--research-local-split-decisions", str(out / "steals.json"))
+    elif policy == "oracle-sjf":
+        commands[2] += ("--research-request-sjf-service-manifest", str(study / "service.json"))
     if execute(replace(plan, commands=tuple(commands))):
         raise RuntimeError(f"replay failed: {out}")
 
@@ -81,7 +85,8 @@ def main():
     parser.add_argument("--rate", type=float, default=4.0, help="Poisson family arrivals per second")
     parser.add_argument("--reuse-oracle", type=Path, help="Validated service.json from the same cohort and engine")
     parser.add_argument("--seeds", nargs="+", type=int, default=cohort.SEEDS)
-    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split"), default=["fcfs", "sjf", "split"])
+    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf"),
+                        default=["fcfs", "sjf", "split"], help="sjf ranks by prompt length; oracle-sjf uses full service")
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     if args.jobs < 1 or len(set(args.arms)) != len(args.arms) or len(set(args.seeds)) != len(args.seeds):
@@ -106,7 +111,7 @@ def main():
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         results = []
-        if "split" in args.arms and not (study / "service.json").is_file():
+        if ORACLE_POLICIES.intersection(args.arms) and not (study / "service.json").is_file():
             first = args.seeds[0]
             control = study / "runs" / f"fcfs-s{first}"
             if (first, "fcfs") in jobs:
@@ -114,7 +119,7 @@ def main():
             if not (control / "verification.json").is_file():
                 baseline = pool.submit(run, study, traces[first], first, "fcfs", args)
                 # Fill idle slots with policies that do not consume the oracle.
-                initial = [job for job in jobs if job[1] != "split"][:args.jobs - 1]
+                initial = [job for job in jobs if job[1] not in ORACLE_POLICIES][:args.jobs - 1]
                 for seed, policy in initial:
                     results.append(pool.submit(run, study, traces[seed], seed, policy, args))
                     jobs.remove((seed, policy))

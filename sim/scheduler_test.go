@@ -126,6 +126,19 @@ func TestSJFScheduler_TieBreakByArrivalTime(t *testing.T) {
 	}
 }
 
+func TestSJFScheduler_OracleServicePrecedesPromptLength(t *testing.T) {
+	s := &SJFScheduler{serviceUs: map[string]int64{"short-prompt": 1100, "long-prompt": 450, "tied": 450}}
+	reqs := []*Request{
+		{ID: "short-prompt", InputTokens: make([]TokenID, 2), ArrivalTime: 1},
+		{ID: "long-prompt", InputTokens: make([]TokenID, 50), ArrivalTime: 3},
+		{ID: "tied", InputTokens: make([]TokenID, 90), ArrivalTime: 2},
+	}
+	s.OrderQueue(reqs, 10)
+	if got := requestIDs(reqs); !sliceEqual(got, []string{"tied", "long-prompt", "short-prompt"}) {
+		t.Fatalf("oracle service order: %v", got)
+	}
+}
+
 func TestSJFScheduler_TieBreakByID(t *testing.T) {
 	// BC-4 + BC-8: same length + same arrival → lexicographic ID
 	sched := &SJFScheduler{}
