@@ -28,7 +28,8 @@ def run(study, path, seed, policy, args):
     config["trace"] = {"format": "weka-dag", "path": str(path)}
     config["output"] = str(out)
     config["serving"]["router"] = {"endpoint_picker_config": str(cohort.ROUTERS["jsq"])}
-    config["serving"]["scheduler"] = {"name": "sjf" if policy in ("sjf", "oracle-sjf") else "fcfs"}
+    config["serving"]["scheduler"] = {"name": "sjf" if policy in ("sjf", "oracle-sjf", "cached-spf") else "fcfs"}
+    config["serving"]["engine"]["enable_prefix_caching"] = args.prefix_caching
     config["run"] = {"seed": seed, "series_interval_s": 1,
                      "arrivals": {"mode": "poisson", "rate_per_s": args.rate, "seed": seed}}
     config["catalog"] = os.environ["BLIS_CATALOG"]
@@ -46,6 +47,8 @@ def run(study, path, seed, policy, args):
                         "--research-local-split-decisions", str(out / "steals.json"))
     elif policy == "oracle-sjf":
         commands[2] += ("--research-request-sjf-service-manifest", str(study / "service.json"))
+    elif policy == "cached-spf":
+        commands[2] += ("--research-cache-aware-spf",)
     if execute(replace(plan, commands=tuple(commands))):
         raise RuntimeError(f"replay failed: {out}")
 
@@ -85,10 +88,15 @@ def main():
     parser.add_argument("--rate", type=float, default=4.0, help="Poisson family arrivals per second")
     parser.add_argument("--reuse-oracle", type=Path, help="Validated service.json from the same cohort and engine")
     parser.add_argument("--seeds", nargs="+", type=int, default=cohort.SEEDS)
-    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf"),
-                        default=["fcfs", "sjf", "split"], help="sjf ranks by prompt length; oracle-sjf uses full service")
+    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf", "cached-spf"),
+                        default=["fcfs", "sjf", "split"], help="sjf ranks by full prompt length, cached-spf by uncached prefill")
+    parser.add_argument("--prefix-caching", action="store_true", help="Enable replica-local prefix caching in all selected arms")
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
+    if "cached-spf" in args.arms and not args.prefix_caching:
+        parser.error("cached-spf requires --prefix-caching")
+    if args.prefix_caching and ORACLE_POLICIES.intersection(args.arms):
+        parser.error("The isolated-service calibration for split and oracle-sjf requires prefix caching off")
     if args.jobs < 1 or len(set(args.arms)) != len(args.arms) or len(set(args.seeds)) != len(args.seeds):
         parser.error("Specify a positive job count and unique arms and seeds.")
     study = args.study.resolve()
@@ -97,6 +105,8 @@ def main():
     signature = {"binary_sha256": digest(args.binary), "rate": args.rate,
                  "catalog": str(Path(os.environ["BLIS_CATALOG"]).resolve()),
                  "registry": str(Path(os.environ["BLIS_REGISTRY"]).resolve())}
+    if args.prefix_caching:
+        signature["prefix_caching"] = True
     for key in ("catalog", "registry"):
         signature[key + "_commit"] = subprocess.check_output(
             ["git", "-C", signature[key], "rev-parse", "HEAD"], text=True).strip()

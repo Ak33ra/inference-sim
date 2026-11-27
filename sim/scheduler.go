@@ -51,6 +51,35 @@ func (s *SJFScheduler) OrderQueue(reqs []*Request, _ int64) {
 	if s.serviceUs != nil {
 		size = func(r *Request) int64 { return s.serviceUs[r.ID] }
 	}
+	orderBySize(reqs, size)
+}
+
+// localPrefixStore previews resident GPU blocks without reserving cache space
+// or registering hit boundaries for requests the batch has yet to admit.
+type localPrefixStore interface {
+	KVStore
+	PreviewPrefixHit(*Request, []int64) []int64
+	PrefixReplayTokens() int64
+}
+
+type cachedPrefixScheduler struct {
+	store localPrefixStore
+}
+
+func (s *cachedPrefixScheduler) OrderQueue(reqs []*Request, _ int64) {
+	if len(reqs) < 2 {
+		return
+	}
+	sizes := make(map[*Request]int64, len(reqs))
+	for _, req := range reqs {
+		cached := s.store.PreviewPrefixHit(req, cappedLocalPrefix(req, s.store))
+		reusable := max(int64(len(cached))*s.store.BlockSize()-s.store.PrefixReplayTokens(), 0)
+		sizes[req] = req.PrefillEnd() - reusable
+	}
+	orderBySize(reqs, func(r *Request) int64 { return sizes[r] })
+}
+
+func orderBySize(reqs []*Request, size func(*Request) int64) {
 	sort.SliceStable(reqs, func(i, j int) bool {
 		li, lj := size(reqs[i]), size(reqs[j])
 		if li != lj {

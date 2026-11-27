@@ -51,6 +51,26 @@ func newPrefixStore(p sim.KVPrefixHit) *KVCacheState {
 	return kvc
 }
 
+func TestPreviewPrefixHitLeavesAdmissionStateAlone(t *testing.T) {
+	kvc := newPrefixStore(v41NoReplay)
+	admit(t, kvc, "first", toks(0, 40))
+	req := &sim.Request{ID: "waiting", InputTokens: toks(0, 60)}
+	full := kvc.GetCachedBlocks(req.InputTokens)
+	preview := kvc.PreviewPrefixHit(req, full)
+	if int64(len(preview))*phBlock != 32 || int64(len(full))*phBlock != 40 {
+		t.Fatalf("preview = %d of %d tokens, want 32 of 40", int64(len(preview))*phBlock, int64(len(full))*phBlock)
+	}
+	if _, recorded := kvc.pending[req.ID]; recorded {
+		t.Fatal("a preview registered window tails for a waiting request")
+	}
+	if got := kvc.ReconcilePrefixHit(req, full); len(got) != len(preview) {
+		t.Fatalf("admission kept %d blocks after preview kept %d", len(got), len(preview))
+	}
+	if _, recorded := kvc.pending[req.ID]; !recorded {
+		t.Fatal("admission did not register window tails")
+	}
+}
+
 // A follow-up turn that extends a cached prompt hits only up to the window tail the prompt
 // retained, one block below its end (get_replay_boundaries with an EAGLE group), where the
 // full-attention prefix alone reaches the prompt's last full block.

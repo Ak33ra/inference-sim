@@ -155,6 +155,32 @@ func TestSJFScheduler_TieBreakByID(t *testing.T) {
 	}
 }
 
+func TestCachedPrefixSchedulerReranksOnLocalHit(t *testing.T) {
+	store := MustNewKVCacheState(32, 4).(localPrefixStore)
+	sched := &cachedPrefixScheduler{store: store}
+	long := &Request{ID: "long", InputTokens: []TokenID{1, 2, 3, 4, 5, 6, 7, 8, 9}}
+	short := &Request{ID: "short", InputTokens: []TokenID{20, 21, 22}}
+	queue := []*Request{long, short}
+	sched.OrderQueue(queue, 0)
+	if queue[0] != short {
+		t.Fatal("cold cache should prefer the shorter prompt")
+	}
+	warm := &Request{ID: "warm", InputTokens: long.InputTokens[:8]}
+	if !store.AllocateKVBlocks(warm, 0, 8, nil) {
+		t.Fatal("warmup allocation failed")
+	}
+	store.ReleaseKVBlocks(warm)
+	sched.OrderQueue(queue, 1)
+	if queue[0] != long {
+		t.Fatal("one uncached token should run ahead of three")
+	}
+	long.InputTokens = long.InputTokens[:8]
+	sched.OrderQueue(queue, 2)
+	if queue[0] != short {
+		t.Fatal("an entirely cached aligned prompt must recompute the last four-token block")
+	}
+}
+
 func TestScheduler_AnyPolicy_PreservesAllRequests(t *testing.T) {
 	// NC-2: sorting must not add/remove/duplicate requests
 	schedulers := []struct {

@@ -32,6 +32,15 @@ type pendingTails struct {
 // full-attention prefix hit already capped below its last prompt token, to the hit every
 // KV cache group agrees on, and records the window tails the request will retain.
 func (kvc *KVCacheState) ReconcilePrefixHit(req *sim.Request, cached []int64) []int64 {
+	return kvc.reconcilePrefixHit(req, cached, true)
+}
+
+// PreviewPrefixHit applies the admission rules without registering pending window tails.
+func (kvc *KVCacheState) PreviewPrefixHit(req *sim.Request, cached []int64) []int64 {
+	return kvc.reconcilePrefixHit(req, cached, false)
+}
+
+func (kvc *KVCacheState) reconcilePrefixHit(req *sim.Request, cached []int64, recordTails bool) []int64 {
 	p := kvc.PrefixHit
 	bs := kvc.BlockSizeTokens
 	if p.FullEagle && len(cached) > 0 {
@@ -41,13 +50,15 @@ func (kvc *KVCacheState) ReconcilePrefixHit(req *sim.Request, cached []int64) []
 		full := util.Len64(cached)
 		keep := kvc.longestRetainedBoundary(req, cached)
 		cached = cached[:keep]
-		var junction []int64
-		// The longest single-group hit is pinned as a shared-prefix junction
-		// (kv_cache_manager.py:312-318; kv_cache_coordinator.py:960-966).
-		if full > keep {
-			junction = []int64{full * bs}
+		if recordTails {
+			var junction []int64
+			// The longest single-group hit is pinned as a shared-prefix junction
+			// (kv_cache_manager.py:312-318; kv_cache_coordinator.py:960-966).
+			if full > keep {
+				junction = []int64{full * bs}
+			}
+			kvc.recordPendingTails(req, util.Len64(cached)*bs, junction)
 		}
-		kvc.recordPendingTails(req, util.Len64(cached)*bs, junction)
 	}
 	if p.ReplayTokens > 0 && util.Len64(cached)*bs <= p.ReplayTokens {
 		// A hit no longer than the replayed window saves nothing (scheduler.py:1016-1026).

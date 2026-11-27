@@ -32,6 +32,7 @@ var (
 	// saturationReport is declared in root.go and shared across run, replay, observe
 
 	requestSJFManifest string
+	cacheAwareSPF      bool
 
 	replayConcurrentSessions int  // >0 enables fixed-pool closed-loop replay (N concurrent sessions)
 	replayTotalSessions      int  // total sessions to replay when pooling (0 = corpus size)
@@ -623,12 +624,21 @@ Example:
 				logrus.Fatalf("%v", err)
 			}
 		}
-		if requestSJFManifest != "" {
+		if cacheAwareSPF || requestSJFManifest != "" {
 			if semiClosed == nil || scheduler != "sjf" || researchSchedulerMode != "" ||
 				localSplitServiceManifest != "" || researchRouter != "" ||
 				prefillInstances > 0 || decodeInstances > 0 || encodeInstances > 0 {
-				logrus.Fatal("oracle request SJF requires semi-closed replay, --scheduler sjf, co-located serving and stock routing")
+				logrus.Fatal("research SPF/SJF requires semi-closed replay, --scheduler sjf, co-located serving and stock routing")
 			}
+			if cacheAwareSPF && requestSJFManifest != "" {
+				logrus.Fatal("choose cache-aware prefill or oracle service time as the request size")
+			}
+			if cacheAwareSPF && (config.PrefixCachingDisabled || config.KVCPUBlocks > 0 || config.Offload.IsEnabled()) {
+				logrus.Fatal("cache-aware SPF requires prefix caching on a GPU-only KV store")
+			}
+			config.ResearchCacheAwareSPF = cacheAwareSPF
+		}
+		if requestSJFManifest != "" {
 			shapes, err := cluster.LoadRequestServiceTimes(requestSJFManifest)
 			if err != nil {
 				logrus.Fatalf("oracle request SJF manifest: %v", err)
@@ -966,6 +976,7 @@ func init() {
 	registerSemiClosedReplayFlags(replayCmd)
 	registerLocalSplitFlags(replayCmd)
 	replayCmd.Flags().StringVar(&requestSJFManifest, "research-request-sjf-service-manifest", "", "With --scheduler sjf, rank each ready request by the calibrated isolated service time for its prompt and output lengths")
+	replayCmd.Flags().BoolVar(&cacheAwareSPF, "research-cache-aware-spf", false, "With --scheduler sjf, rank ready requests by prefill tokens left after replica-local GPU prefix hits")
 
 	replayCmd.Flags().StringVar(&replaySessionMode, "session-mode", "fixed", `Session replay mode: "fixed" (pre-baked arrivals from trace), "closed-loop" (load-adaptive follow-ups via SessionManager), or "fixed-accumulate" (recorded arrivals + reconstructed accumulate-delta inputs; faithful replay of high-concurrency agentic corpora, #1692)`)
 	replayCmd.Flags().IntVar(&replayThinkTimeMs, "think-time-ms", 0, "Override think time between session rounds in milliseconds (0 = derive from trace inter-round arrival gaps; mutually exclusive with --think-time-dist; requires --session-mode closed-loop)")

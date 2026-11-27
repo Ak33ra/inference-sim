@@ -66,6 +66,7 @@ func (eq *EventQueue) Pop() any {
 type SimConfig struct {
 	ResearchScheduler        *ResearchSchedulerRuntime
 	ResearchRequestServiceUs map[string]int64 // Positive isolated service time for every replay request.
+	ResearchCacheAwareSPF    bool
 	// Simulation control (no sub-config — no factory uses only these)
 	Horizon int64
 	Seed    int64
@@ -298,7 +299,13 @@ func NewSimulator(cfg SimConfig, kvStore KVStore, latencyModel LatencyModel) (*S
 		s.serverSeries = newServerSeries(cfg.ServerSeriesIntervalUs)
 	}
 	s.rng = NewPartitionedRNG(NewSimulationKey(cfg.Seed))
-	if cfg.ResearchRequestServiceUs != nil {
+	if cfg.ResearchCacheAwareSPF {
+		store, ok := kvStore.(localPrefixStore)
+		if !ok || cfg.Scheduler != "sjf" || cfg.PrefixCachingDisabled || cfg.ResearchRequestServiceUs != nil {
+			return nil, fmt.Errorf("cache-aware SPF requires sjf with prefix caching and a local GPU cache")
+		}
+		s.scheduler = &cachedPrefixScheduler{store: store}
+	} else if cfg.ResearchRequestServiceUs != nil {
 		if cfg.Scheduler != "sjf" {
 			return nil, fmt.Errorf("request service times require the sjf scheduler")
 		}

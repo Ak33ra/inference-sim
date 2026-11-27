@@ -814,13 +814,15 @@ func admissionCachedPrefix(req *Request, store KVStore, disabled bool) []int64 {
 	if disabled {
 		return nil
 	}
-	cached := store.GetCachedBlocks(req.FullInputTokens())
-	limit := max(req.PrefillEnd()-1, 0) / store.BlockSize()
-	if int64(len(cached)) > limit {
-		cached = cached[:limit]
-	}
+	cached := cappedLocalPrefix(req, store)
 	if reconciler, ok := store.(PrefixHitReconciler); ok {
 		cached = reconciler.ReconcilePrefixHit(req, cached)
 	}
 	return cached
+}
+
+func cappedLocalPrefix(req *Request, store KVStore) []int64 {
+	cached := store.GetCachedBlocks(req.FullInputTokens())
+	limit := max(req.PrefillEnd()-1, 0) / store.BlockSize()
+	return cached[:min(int64(len(cached)), limit)]
 }

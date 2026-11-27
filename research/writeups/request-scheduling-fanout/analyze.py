@@ -21,7 +21,7 @@ from verify_steals import verify_audit
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.semiclosed.verify_dag import verify
 
-POLICIES = ("fcfs", "sjf", "split", "oracle-sjf")
+POLICIES = ("fcfs", "sjf", "split", "oracle-sjf", "cached-spf")
 SEEDS = range(42, 47)
 KINDS = ("request", "session", "fork", "family")
 STATISTICS = ("mean_s", "p50_s", "p99_s")
@@ -110,7 +110,7 @@ def queue_evidence(metrics, workload):
     return rows
 
 
-def read_run(study, policy, seed):
+def read_run(study, policy, seed, prefix_caching=False):
     path = study / "runs" / f"{policy}-s{seed}"
     input_path = path / "input.jsonl"
     if not input_path.exists():
@@ -126,7 +126,7 @@ def read_run(study, policy, seed):
     for field in ("cancelled_requests", "context_overflow_requests", "failed_requests"):
         require(metrics.get(field, 0) == 0, f"nonzero {field}")
     serving = config["serving"]
-    require(serving["scheduler"]["name"] == ("sjf" if policy in ("sjf", "oracle-sjf") else "fcfs"),
+    require(serving["scheduler"]["name"] == ("sjf" if policy in ("sjf", "oracle-sjf", "cached-spf") else "fcfs"),
             "wrong native scheduler")
     commands = json.loads((path / "commands.json").read_text())
     replays = [command for command in commands if "replay" in command]
@@ -135,10 +135,13 @@ def read_run(study, policy, seed):
     require(split_enabled == (policy == "split"), "local SPLIT flag differs from policy label")
     require(("--research-request-sjf-service-manifest" in replays[0]) == (policy == "oracle-sjf"),
             "oracle request SJF flag differs from policy label")
+    require(("--research-cache-aware-spf" in replays[0]) == (policy == "cached-spf"),
+            "cache-aware SPF flag differs from policy label")
     require(serving["cluster"]["replicas"] == 8 and serving["cluster"]["tp"] == 1,
             "expected eight TP1 replicas")
-    require(serving["engine"]["enable_prefix_caching"] is False, "prefix caching enabled")
-    require(metrics["cache_hit_rate"] == 0, "nonzero cache hit rate")
+    require(serving["engine"]["enable_prefix_caching"] is prefix_caching, "prefix caching differs from study")
+    if not prefix_caching:
+        require(metrics["cache_hit_rate"] == 0, "nonzero cache hit rate")
     require(workload["arrivals"]["seed"] == seed, "wrong root-arrival seed")
     roots = {r["request_id"]: r["arrival_us"] for r in workload["requests"] if not r["prerequisites"]}
     births = {f["trace_id"]: f["birth_us"] for f in workload["families"]}
@@ -160,7 +163,7 @@ def read_run(study, policy, seed):
              "root_requests": len(roots), "root_arrivals_sha256": hashlib.sha256(
                  json.dumps(sorted(roots.items())).encode()).hexdigest(),
              "arrivals": workload["arrivals"], "preemptions": metrics["preemption_count"],
-             "verified": True, "prefix_caching": False}
+             "verified": True, "prefix_caching": prefix_caching}
     objects = elapsed_objects(workload)
     audit["multi_child_forks"] = len(objects["fork"])
     audit["families_with_multi_child_forks"] = len({key[0] for key in objects["fork"]})
@@ -184,14 +187,14 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def analyze(study, policies=("fcfs", "sjf", "split")):
+def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
     require(len(policies) >= 2 and policies[0] == "fcfs" and len(policies) == len(set(policies)),
             "specify FCFS first, followed by distinct comparison policies")
     runs, audits, queues, seed_stats = {}, [], [], []
     source_hash = hardware = None
     for seed in SEEDS:
         for policy in policies:
-            run = read_run(study, policy, seed)
+            run = read_run(study, policy, seed, prefix_caching)
             runs[seed, policy] = run
             audit = run["audit"]
             if source_hash is None:
@@ -296,8 +299,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("study_dir", type=Path)
     parser.add_argument("--arms", choices=POLICIES, nargs="+", default=["fcfs", "sjf", "split"])
+    parser.add_argument("--prefix-caching", action="store_true")
     args = parser.parse_args()
     try:
-        print(analyze(args.study_dir.resolve(), args.arms))
+        print(analyze(args.study_dir.resolve(), args.arms, args.prefix_caching))
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"analysis failed: {error}\n")
