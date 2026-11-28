@@ -21,6 +21,24 @@ from research.semiclosed.run import execute, prepare
 ORACLE_POLICIES = {"split", "oracle-sjf"}
 
 
+def cohort_trace(study, families, seed, double_cohort):
+    first = cohort.trace(study, families, seed, False)
+    if not double_cohort:
+        return first
+    second = cohort.trace(study, families, seed + 1, False)
+    combined = study / f"families-double-s{seed}.jsonl"
+    with first.open() as original, second.open() as copies, combined.open("w") as output:
+        shutil.copyfileobj(original, output)
+        for line in copies:
+            family = json.loads(line)
+            family["id"] = "pressure-copy2/" + family["id"]
+            for request in family["requests"]:
+                if "agent_id" in request:
+                    request["agent_id"] = "pressure-copy2/" + request["agent_id"]
+            output.write(json.dumps(family, separators=(",", ":")) + "\n")
+    return combined
+
+
 def run(study, path, seed, policy, args):
     name = f"{policy}-s{seed}"
     out = study / "runs" / name
@@ -49,6 +67,8 @@ def run(study, path, seed, policy, args):
         commands[2] += ("--research-request-sjf-service-manifest", str(study / "service.json"))
     elif policy == "cached-spf":
         commands[2] += ("--research-cache-aware-spf",)
+    elif policy == "caas":
+        commands[2] += ("--research-caas", "--research-caas-decisions", str(out / "caas-decisions.jsonl"))
     if execute(replace(plan, commands=tuple(commands))):
         raise RuntimeError(f"replay failed: {out}")
 
@@ -88,9 +108,10 @@ def main():
     parser.add_argument("--rate", type=float, default=4.0, help="Poisson family arrivals per second")
     parser.add_argument("--reuse-oracle", type=Path, help="Validated service.json from the same cohort and engine")
     parser.add_argument("--seeds", nargs="+", type=int, default=cohort.SEEDS)
-    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf", "cached-spf"),
+    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas"),
                         default=["fcfs", "sjf", "split"], help="sjf ranks by full prompt length, cached-spf by uncached prefill")
     parser.add_argument("--prefix-caching", action="store_true", help="Enable replica-local prefix caching in all selected arms")
+    parser.add_argument("--double-cohort", action="store_true", help="Append a separately identified copy of each family in seed+1 order")
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     if "cached-spf" in args.arms and not args.prefix_caching:
@@ -107,6 +128,8 @@ def main():
                  "registry": str(Path(os.environ["BLIS_REGISTRY"]).resolve())}
     if args.prefix_caching:
         signature["prefix_caching"] = True
+    if args.double_cohort:
+        signature["double_cohort"] = True
     for key in ("catalog", "registry"):
         signature[key + "_commit"] = subprocess.check_output(
             ["git", "-C", signature[key], "rev-parse", "HEAD"], text=True).strip()
@@ -116,7 +139,7 @@ def main():
     write_json(signature_path, signature)
     (study / "runs").mkdir(exist_ok=True)
     families = cohort.load_families(study)
-    traces = {s: cohort.trace(study, families, s, False) for s in args.seeds}
+    traces = {s: cohort_trace(study, families, s, args.double_cohort) for s in args.seeds}
     jobs = [(s, p) for s in args.seeds for p in args.arms]
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

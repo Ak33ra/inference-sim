@@ -1,4 +1,4 @@
-"""Verify and compare the 189-family request scheduling study offline.
+"""Verify and compare the request scheduling study offline.
 
 Usage: python3 research/writeups/request-scheduling-fanout/analyze.py STUDY_DIR
 Outputs are written to STUDY_DIR/analysis. No simulator is launched.
@@ -16,12 +16,13 @@ from pathlib import Path
 import statistics
 import sys
 
+from verify_caas import analyze as verify_caas
 from verify_steals import verify_audit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.semiclosed.verify_dag import verify
 
-POLICIES = ("fcfs", "sjf", "split", "oracle-sjf", "cached-spf")
+POLICIES = ("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas")
 SEEDS = range(42, 47)
 KINDS = ("request", "session", "fork", "family")
 STATISTICS = ("mean_s", "p50_s", "p99_s")
@@ -110,7 +111,7 @@ def queue_evidence(metrics, workload):
     return rows
 
 
-def read_run(study, policy, seed, prefix_caching=False):
+def read_run(study, policy, seed, prefix_caching=False, family_count=189):
     path = study / "runs" / f"{policy}-s{seed}"
     input_path = path / "input.jsonl"
     if not input_path.exists():
@@ -122,7 +123,7 @@ def read_run(study, policy, seed, prefix_caching=False):
     saved_verification = path / "verification.json"
     if saved_verification.exists():
         require(json.loads(saved_verification.read_text())["verified"] is True, "saved verification failed")
-    require(verification["source_totals"]["families"] == 189, "expected the full 189-family cohort")
+    require(verification["source_totals"]["families"] == family_count, f"expected the full {family_count}-family cohort")
     for field in ("cancelled_requests", "context_overflow_requests", "failed_requests"):
         require(metrics.get(field, 0) == 0, f"nonzero {field}")
     serving = config["serving"]
@@ -131,6 +132,7 @@ def read_run(study, policy, seed, prefix_caching=False):
     commands = json.loads((path / "commands.json").read_text())
     replays = [command for command in commands if "replay" in command]
     require(len(replays) == 1, "expected one saved replay command")
+    require(("--research-caas" in replays[0]) == (policy == "caas"), "CAAS flag differs from policy label")
     split_enabled = "--research-local-split-service-manifest" in replays[0]
     require(split_enabled == (policy == "split"), "local SPLIT flag differs from policy label")
     require(("--research-request-sjf-service-manifest" in replays[0]) == (policy == "oracle-sjf"),
@@ -164,6 +166,7 @@ def read_run(study, policy, seed, prefix_caching=False):
                  json.dumps(sorted(roots.items())).encode()).hexdigest(),
              "arrivals": workload["arrivals"], "preemptions": metrics["preemption_count"],
              "verified": True, "prefix_caching": prefix_caching}
+    audit["batch_makespan_s"] = (max(f["completion_us"] for f in workload["families"]) - min(births.values())) / 1e6
     if prefix_caching:
         engines = metrics["server_series"]["engines"]
         hits = sum(sum(e["prompt_tokens_local_cache_hit"]) for e in engines)
@@ -183,6 +186,18 @@ def read_run(study, policy, seed, prefix_caching=False):
         require(evidence["native_jsq_loads_verified"] and evidence["renderer_fifo_verified"],
                 "SPLIT lacks routing or preparation evidence")
         audit["work_stealing"] = evidence
+    if policy == "caas":
+        with (path / "caas-decisions.jsonl").open() as stream:
+            decisions = [json.loads(line) for line in stream]
+        evidence, _ = verify_caas(workload, decisions)
+        require(evidence["histories_checked"] == len(workload["requests"]) and not evidence["history_mismatches"],
+                "CAAS history differs from previously completed inference turns")
+        require(evidence["stream_count_check"]["matches"] and not evidence["witness_key_checks"]["mismatches"],
+                "CAAS depth-over-FIFO decisions do not match the reported keys and counts")
+        actual = evidence["reported_admissions_summary"]
+        require(actual["admissions"] == len(workload["requests"]) + metrics["preemption_count"],
+                "CAAS admission count differs from requests plus readmissions")
+        audit["caas"] = evidence
     return {"objects": objects, "roots": roots, "births": births,
             "audit": audit, "queue": queue_evidence(metrics, workload),
             "family_mean_request": {k: statistics.fmean(v) for k, v in family_requests.items()}}
@@ -196,26 +211,27 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
+def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False, seeds=SEEDS, family_count=189):
+    require(bool(seeds) and len(set(seeds)) == len(seeds), "specify distinct seeds")
     require(len(policies) >= 2 and policies[0] == "fcfs" and len(policies) == len(set(policies)),
             "specify FCFS first, followed by distinct comparison policies")
     runs, audits, queues, seed_stats = {}, [], [], []
     source_hash = hardware = None
-    for seed in SEEDS:
+    for seed in seeds:
         for policy in policies:
-            run = read_run(study, policy, seed, prefix_caching)
+            run = read_run(study, policy, seed, prefix_caching, family_count)
             runs[seed, policy] = run
             audit = run["audit"]
             if source_hash is None:
                 source_hash, hardware = audit["logical_source_sha256"], audit["hardware"]
             require(audit["logical_source_sha256"] == source_hash, "logical source differs across runs")
             require(audit["hardware"] == hardware, "hardware differs across runs")
-            require(audit["router_sha256"] == runs[42, "fcfs"]["audit"]["router_sha256"], "router differs across runs")
+            require(audit["router_sha256"] == runs[seeds[0], "fcfs"]["audit"]["router_sha256"], "router differs across runs")
             baseline = runs[seed, "fcfs"]
             require(audit["input_sha256"] == baseline["audit"]["input_sha256"], "paired seed inputs differ")
             require(audit["simulation_seed"] == seed, "simulator seed differs from paired arrival seed")
             require(audit["arrivals"]["mode"] == "poisson" and audit["arrivals"]["rate_per_s"] ==
-                    runs[42, "fcfs"]["audit"]["arrivals"]["rate_per_s"], "arrival process differs")
+                    runs[seeds[0], "fcfs"]["audit"]["arrivals"]["rate_per_s"], "arrival process differs")
             require(run["roots"] == baseline["roots"] and run["births"] == baseline["births"],
                     f"{policy} seed {seed}: root IDs or arrival times differ from FCFS")
             for kind in KINDS:
@@ -228,7 +244,7 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
 
     stats_index = {(r["seed"], r["policy"], r["kind"]): r for r in seed_stats}
     paired = []
-    for seed in SEEDS:
+    for seed in seeds:
         for kind in KINDS:
             for policy in policies[1:]:
                 base = stats_index[seed, "fcfs", kind]
@@ -239,7 +255,7 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
                                    "policy_s": candidate[statistic],
                                    "change_pct": change(candidate[statistic], base[statistic])})
     discordance, family_pairs = [], []
-    for seed in SEEDS:
+    for seed in seeds:
         baseline = runs[seed, "fcfs"]
         for policy in policies[1:]:
             candidate = runs[seed, policy]
@@ -260,7 +276,7 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
                     "policy_mean_request_s": new_request, "fcfs_family_s": old_family,
                     "policy_family_s": new_family, "mean_request_change_pct": change(new_request, old_request),
                     "family_change_pct": change(new_family, old_family)})
-            discordance.append({"seed": seed, "policy": policy, "families": 189, **counts})
+            discordance.append({"seed": seed, "policy": policy, "families": family_count, **counts})
     for policy in policies[1:]:
         members = [r for r in discordance if r["policy"] == policy]
         discordance.append({"seed": "pooled_family_seed_observations", "policy": policy,
@@ -269,10 +285,10 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
     aggregate = []
     for kind in KINDS:
         for policy in policies:
-            pooled = [value for seed in SEEDS for value in runs[seed, policy]["objects"][kind].values()]
+            pooled = [value for seed in seeds for value in runs[seed, policy]["objects"][kind].values()]
             row = {"policy": policy, "kind": kind, **distribution(pooled)}
             for statistic in STATISTICS:
-                values = [stats_index[seed, policy, kind][statistic] for seed in SEEDS]
+                values = [stats_index[seed, policy, kind][statistic] for seed in seeds]
                 row.update({f"seed_{statistic}_median": statistics.median(values),
                             f"seed_{statistic}_min": min(values), f"seed_{statistic}_max": max(values)})
                 changes = [r["change_pct"] for r in paired if r["policy"] == policy
@@ -295,7 +311,8 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False):
         "p50": "median, averaging the two middle observations for even counts",
         "p99": "linear interpolation at (n - 1) * 0.99",
         "paired_change": "100 * (policy statistic / same-seed FCFS statistic - 1); negative is faster",
-        "aggregate": "mean, p50 and p99 pool observations across all five seeds; seed medians/ranges are separate; no independence claim",
+        "batch_makespan_s": "last family completion minus first family birth in one replay, seconds",
+        "aggregate": "mean, p50 and p99 pool observations across the selected seeds; seed medians/ranges are separate; no independence claim",
         "queue": "scheduler-step gauge; bin values are time-weighted means; counts of mean>=2 engine-bins are not event counts or time spent with >=2 waiting",
         "discordance": "each family compares its own mean request elapsed time and whole-family elapsed time versus FCFS; all nine strict direction combinations; aggregate counts repeated family-seed observations"},
         "audits": audits, "aggregate": aggregate,
@@ -309,8 +326,10 @@ if __name__ == "__main__":
     parser.add_argument("study_dir", type=Path)
     parser.add_argument("--arms", choices=POLICIES, nargs="+", default=["fcfs", "sjf", "split"])
     parser.add_argument("--prefix-caching", action="store_true")
+    parser.add_argument("--seeds", nargs="+", type=int, default=SEEDS)
+    parser.add_argument("--double-cohort", action="store_true")
     args = parser.parse_args()
     try:
-        print(analyze(args.study_dir.resolve(), args.arms, args.prefix_caching))
+        print(analyze(args.study_dir.resolve(), args.arms, args.prefix_caching, args.seeds, 378 if args.double_cohort else 189))
     except (OSError, ValueError, KeyError) as error:
         parser.exit(1, f"analysis failed: {error}\n")
