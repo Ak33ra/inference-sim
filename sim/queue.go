@@ -12,12 +12,17 @@ import (
 // In the simulator, this models the pool of incoming requests
 // that are waiting for their next opportunity to be processed in a batch.
 type WaitQueue struct {
+	caas  *caasQueue
 	queue []*Request // FIFO queue of requests
 }
 
 // Enqueue adds a request to the back of the wait queue.
 func (wq *WaitQueue) Enqueue(r *Request) {
 	wq.queue = append(wq.queue, r)
+	if wq.caas != nil {
+		wq.caas.enter(r)
+		wq.caas.order(wq.queue)
+	}
 }
 
 func (wq *WaitQueue) String() string {
@@ -67,6 +72,10 @@ func (wq *WaitQueue) PrependFront(req *Request) {
 		panic("PrependFront: req must not be nil")
 	}
 	wq.queue = append([]*Request{req}, wq.queue...)
+	if wq.caas != nil {
+		wq.caas.enter(req)
+		wq.caas.order(wq.queue)
+	}
 }
 
 // Items returns the queue contents for iteration.
@@ -104,6 +113,9 @@ func (wq *WaitQueue) Remove(req *Request) bool {
 	for i, r := range wq.queue {
 		if r == req {
 			wq.queue = append(wq.queue[:i], wq.queue[i+1:]...)
+			if wq.caas != nil {
+				delete(wq.caas.keys, req)
+			}
 			return true
 		}
 	}

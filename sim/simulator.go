@@ -64,6 +64,7 @@ func (eq *EventQueue) Pop() any {
 // Sub-configs are embedded so fields are accessible via promotion
 // (e.g., cfg.TotalKVBlocks resolves to cfg.KVCacheConfig.TotalKVBlocks).
 type SimConfig struct {
+	ResearchCAAS             *CAASReport
 	ResearchScheduler        *ResearchSchedulerRuntime
 	ResearchRequestServiceUs map[string]int64 // Positive isolated service time for every replay request.
 	ResearchCacheAwareSPF    bool
@@ -294,6 +295,15 @@ func NewSimulator(cfg SimConfig, kvStore KVStore, latencyModel LatencyModel) (*S
 		specDraftSlots:            cfg.DraftSlots(),
 		latencyModel:              latencyModel,
 		sloMap:                    NewSLOPriorityMap(cfg.SLOPriorityOverrides),
+	}
+	if cfg.ResearchCAAS != nil {
+		if cfg.Offload.IsEnabled() || cfg.KVCPUBlocks > 0 || cfg.HasAdapters() {
+			return nil, fmt.Errorf("CAAS requires no offload or LoRA so waiting candidates share admission eligibility")
+		}
+		if (cfg.Scheduler != "" && cfg.Scheduler != "fcfs") || (cfg.PreemptionPolicy != "" && cfg.PreemptionPolicy != "fcfs") || cfg.ResearchScheduler != nil || cfg.ResearchCacheAwareSPF || cfg.ResearchRequestServiceUs != nil {
+			return nil, fmt.Errorf("CAAS requires native FCFS without other research schedulers")
+		}
+		s.WaitQ.caas = &caasQueue{report: cfg.ResearchCAAS, now: func() int64 { return s.Clock }, keys: make(map[*Request]CAASKey)}
 	}
 	if cfg.ServerSeriesIntervalUs > 0 {
 		s.serverSeries = newServerSeries(cfg.ServerSeriesIntervalUs)
@@ -1033,6 +1043,9 @@ func (sim *Simulator) scheduleBatch(now int64) {
 	// (vLLM static priority model; per-step recomputation removed).
 	sim.WaitQ.Reorder(func(reqs []*Request) {
 		sim.scheduler.OrderQueue(reqs, now)
+		if sim.WaitQ.caas != nil {
+			sim.WaitQ.caas.order(reqs)
+		}
 		holdingKVFirst(reqs)
 	})
 

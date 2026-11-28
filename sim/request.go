@@ -54,8 +54,9 @@ const (
 func (p Phase) Measured() bool { return p != PhaseWarmup }
 
 type Request struct {
-	ProgramID ProgramID
-	ID        string // Unique identifier for the request
+	CAASHistory *CAASHistory `json:"caas_history,omitempty"` // Research-only frozen online ancestry.
+	ProgramID   ProgramID
+	ID          string // Unique identifier for the request
 
 	InputTokens  []TokenID // Prompt tokens
 	OutputTokens []TokenID // Pre-specified output tokens (already known for the simulation)

@@ -655,6 +655,11 @@ func allocateBatchKV(ctx BatchContext, req *Request, start, end int64, cached []
 // requests were skipped ahead of it (offload deferral) it is at index `skipped` and
 // removed by pointer identity via the O(n) Remove.
 func dequeueAdmitted(wq *WaitQueue, req *Request, skipped int) {
+	if wq.caas != nil {
+		wq.caas.admitted(req, wq.Items())
+		wq.Remove(req)
+		return
+	}
 	if skipped == 0 {
 		wq.DequeueBatch()
 		return

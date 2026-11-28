@@ -124,7 +124,7 @@ func buildSemiClosedRun() (*semiclosed.Replay, error) {
 		}
 		causal = &semiclosed.CausalTierConfig{Thresholds: thresholds, CompletedOutputWeight: semiClosedCompletedOutputWeight}
 	}
-	return semiclosed.NewReplay(corpus, semiclosed.Config{JoinPolicy: semiclosed.JoinPolicy(semiClosedJoinPolicy), Arrivals: semiClosedArrivals, CausalTiers: causal})
+	return semiclosed.NewReplay(corpus, semiclosed.Config{JoinPolicy: semiclosed.JoinPolicy(semiClosedJoinPolicy), Arrivals: semiClosedArrivals, CausalTiers: causal, ResearchCAAS: researchCAASReport})
 }
 
 func validateSemiClosedDeployment(x *semiclosed.Replay, prefill, decode, shared int) error {
@@ -135,6 +135,9 @@ func validateSemiClosedDeployment(x *semiclosed.Replay, prefill, decode, shared 
 }
 
 func saveSemiClosedReport(x *semiclosed.Replay) error {
+	if researchCAASReport != nil && researchCAASReport.DecisionError() != nil {
+		return researchCAASReport.DecisionError()
+	}
 	data, err := json.MarshalIndent(x.Summary(), "", "  ")
 	if err != nil {
 		return err

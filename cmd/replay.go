@@ -74,6 +74,9 @@ Example:
 		}
 		logrus.SetLevel(level)
 		validateRouterFlags()
+		if err := validateCAASFlags(); err != nil {
+			logrus.Fatal(err)
+		}
 		if researchRouter == "" && (researchRouterConfig != "" || researchRouterDecisions != "") {
 			logrus.Fatalf("--research-router-config and --research-router-decisions require --research-router")
 		}
@@ -103,6 +106,22 @@ Example:
 		// Same as runCmd: the deployment and the engine knobs come
 		// from the scenario and the kernel, resolved before any gate reads them.
 		adoptKernelDeployment(cmd)
+		if err := validateCAASFlags(); err != nil {
+			logrus.Fatal(err)
+		}
+		if researchCAAS {
+			researchCAASReport = sim.NewCAASReport()
+			if researchCAASDecisions != "" {
+				f, err := os.Create(researchCAASDecisions)
+				if err != nil {
+					logrus.Fatal(err)
+				}
+				defer f.Close()
+				researchCAASReport.SetDecisionWriter(f)
+			}
+		} else {
+			researchCAASReport = nil
+		}
 		if model == "" {
 			logrus.Fatalf("LLM name not provided. Exiting simulation.")
 		}
@@ -531,6 +550,7 @@ Example:
 				ModelHardwareConfig:  sim.NewModelHardwareConfig(lr.ModelConfig, model, gpu, tensorParallelism, dpPlan.PerRankDP, enableExpertParallel, maxModelLen),
 				PolicyConfig:         sim.NewPolicyConfig(scheduler, preemptionPolicy),
 				ResearchScheduler:    researchSchedulerRuntime(cmd),
+				ResearchCAAS:         researchCAASReport,
 				LoRAConfig:           loraCfg,
 				SpeculativeConfig:    resolveSpeculativeConfig(cmd),
 				Frontend:             frontendConfigFromCLI(),
@@ -976,6 +996,8 @@ func init() {
 	registerSemiClosedReplayFlags(replayCmd)
 	registerLocalSplitFlags(replayCmd)
 	replayCmd.Flags().StringVar(&requestSJFManifest, "research-request-sjf-service-manifest", "", "With --scheduler sjf, rank each ready request by the calibrated isolated service time for its prompt and output lengths")
+	replayCmd.Flags().BoolVar(&researchCAAS, "research-caas", false, "Research: online critical-branch queue priority on native FCFS semi-closed replay")
+	replayCmd.Flags().StringVar(&researchCAASDecisions, "research-caas-decisions", "", "With --research-caas, stream all deeper-over-FIFO admission witnesses as JSONL")
 	replayCmd.Flags().BoolVar(&cacheAwareSPF, "research-cache-aware-spf", false, "With --scheduler sjf, rank ready requests by prefill tokens left after replica-local GPU prefix hits")
 
 	replayCmd.Flags().StringVar(&replaySessionMode, "session-mode", "fixed", `Session replay mode: "fixed" (pre-baked arrivals from trace), "closed-loop" (load-adaptive follow-ups via SessionManager), or "fixed-accumulate" (recorded arrivals + reconstructed accumulate-delta inputs; faithful replay of high-concurrency agentic corpora, #1692)`)

@@ -22,8 +22,9 @@ const (
 )
 
 type Config struct {
-	JoinPolicy JoinPolicy
-	Arrivals   ArrivalConfig
+	ResearchCAAS *sim.CAASReport
+	JoinPolicy   JoinPolicy
+	Arrivals     ArrivalConfig
 	// CausalTiers is a research routing policy. It charges prompt tokens when a
 	// request is admitted and completion tokens only after the request finishes,
 	// then sends the request as P1, P2 or P3 according to the two thresholds.
@@ -46,6 +47,7 @@ func (c CausalTierConfig) Validate() error {
 }
 
 type requestState struct {
+	caasHistory                *sim.CAASHistory
 	state                      State
 	request                    *sim.Request
 	terminal                   *sim.Request
@@ -63,6 +65,7 @@ type requestState struct {
 // Replay owns lifecycle state on the cluster's event goroutine. Only requests
 // whose prerequisites are satisfied enter the cluster's arrival queue.
 type Replay struct {
+	caas               *sim.CAASReport
 	corpus             *Corpus
 	policy             JoinPolicy
 	deps               []dependency
@@ -128,7 +131,7 @@ func NewReplay(c *Corpus, cfg Config) (*Replay, error) {
 			return nil, fmt.Errorf("root arrival exceeds simulation clock")
 		}
 	}
-	x := &Replay{corpus: c, policy: cfg.JoinPolicy, deps: deps, arrivals: cfg.Arrivals, birthUs: births,
+	x := &Replay{caas: cfg.ResearchCAAS, corpus: c, policy: cfg.JoinPolicy, deps: deps, arrivals: cfg.Arrivals, birthUs: births,
 		causalTiers: causalTiers, familyObservedWork: make([]int64, len(c.families)),
 		states: make([]requestState, len(c.requests)), byID: make(map[string]int, len(c.requests))}
 	for i, r := range c.requests {
@@ -164,7 +167,10 @@ func (x *Replay) schedule(i int, due int64) *sim.Request {
 	r := x.corpus.requests[i]
 	s := &x.states[i]
 	s.state, s.arrivalUs = Scheduled, due
-	s.request = &sim.Request{ID: r.id, ArrivalTime: due,
+	if x.caas != nil {
+		s.caasHistory = x.caasAncestry(i)
+	}
+	s.request = &sim.Request{ID: r.id, ArrivalTime: due, CAASHistory: s.caasHistory,
 		SLOClass: x.corpus.families[x.corpus.sessions[r.session].family].sloClass}
 	return s.request
 }
@@ -386,4 +392,28 @@ func (x *Replay) Finish(now int64, metrics *sim.Metrics) error {
 		return fmt.Errorf("semi-closed replay incomplete or accounting mismatch: states=%v, selected=%+v, engine=%+v", r.States, r.Selected, r.Engine)
 	}
 	return nil
+}
+
+// caasAncestry chooses one completed chain. Send edges retain exactly the
+// ancestor snapshot available when the prerequisite was issued, even if it has
+// since completed. Equal depths choose the latest prerequisite event, then ID.
+func (x *Replay) caasAncestry(i int) *sim.CAASHistory {
+	best := sim.CAASHistory{}
+	bestAt := int64(-1)
+	for _, p := range x.deps[i].prerequisites {
+		s := x.states[p.request]
+		h := *s.caasHistory
+		at, event := s.arrivalUs, "send"
+		if !p.onSend {
+			h.CompletedTurns++
+			h.TotalE2EUs = saturatedAdd(h.TotalE2EUs, s.terminalUs-s.arrivalUs)
+			at, event = s.terminalUs, "completion"
+		}
+		id := x.corpus.requests[p.request].id
+		if h.CompletedTurns > best.CompletedTurns || h.CompletedTurns == best.CompletedTurns && (at > bestAt || at == bestAt && id < best.PredecessorID) {
+			best, bestAt = h, at
+			best.PredecessorID, best.PredecessorEvent = id, event
+		}
+	}
+	return &best
 }

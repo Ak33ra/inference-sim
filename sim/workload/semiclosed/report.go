@@ -1,6 +1,10 @@
 package semiclosed
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/inference-sim/inference-sim/sim"
+)
 
 type EngineTotals struct {
 	CompletedRequests int   `json:"completed_requests"`
@@ -14,6 +18,7 @@ type TokenTotals struct {
 }
 
 type Report struct {
+	ResearchCAAS        *sim.CAASReport       `json:"research_caas,omitempty"`
 	FormatVersion       int                   `json:"format_version"`
 	JoinPolicy          JoinPolicy            `json:"join_policy"`
 	JoinAssumption      string                `json:"join_assumption"`
@@ -57,6 +62,7 @@ type SessionReport struct {
 }
 
 type RequestReport struct {
+	CAASHistory                *sim.CAASHistory     `json:"caas_history,omitempty"`
 	RequestID                  string               `json:"request_id"`
 	TraceID                    string               `json:"trace_id"`
 	SessionID                  string               `json:"session_id"`
@@ -91,7 +97,7 @@ func pointer[T any](v T) *T { return &v }
 
 func (x *Replay) Summary() Report {
 	c := x.corpus
-	r := Report{FormatVersion: 1, JoinPolicy: x.policy,
+	r := Report{ResearchCAAS: x.caas, FormatVersion: 1, JoinPolicy: x.policy,
 		JoinAssumption: "join candidates are inferred from recorded timing, not observed causal barriers",
 		Source:         append(json.RawMessage(nil), c.manifest...), ManifestSHA256: c.manifestSHA256,
 		OriginMs: c.originMs, EndUs: x.endUs, Selected: c.totals, Engine: x.engine, EngineAvailable: x.engineAvailable,
@@ -112,7 +118,7 @@ func (x *Replay) Summary() Report {
 		tokens.OutputTokens += int64(req.output)
 		r.SourceTokensByState[s.state] = tokens
 		session := c.sessions[req.session]
-		rr := RequestReport{RequestID: req.id, TraceID: c.families[session.family].id, SessionID: session.id, Step: req.step,
+		rr := RequestReport{CAASHistory: s.caasHistory, RequestID: req.id, TraceID: c.families[session.family].id, SessionID: session.id, Step: req.step,
 			StartMs: req.startMs, EndMs: req.endMs, PromptTokens: req.prompt, OutputTokens: req.output, State: s.state, Reason: s.reason,
 			DelayUs: x.deps[i].delayUs, Prerequisites: []PrerequisiteReport{}, RoutingClass: s.tierClass,
 			ObservedWorkBefore: s.observedWorkBefore, ObservedWorkAfterAdmission: s.observedWorkAfterAdmission,
