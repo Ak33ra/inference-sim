@@ -8,6 +8,8 @@ A separate comparison gives each replica the exact prefill and decode size of ev
 
 With prefix caching enabled, the replica can prioritize the prompt with the fewest tokens left to compute after local cache hits. [Cache-aware SPF with JSQ](cached-spf.md)
 
+A CAAS adaptation gives inference priority to branches with more completed turns. The comparison measures both family completion and the time to finish the entire batch. [Chain-advancing inference scheduling](caas.md)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
