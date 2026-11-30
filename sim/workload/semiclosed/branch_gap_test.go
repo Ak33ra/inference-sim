@@ -2,6 +2,7 @@ package semiclosed
 
 import (
 	"github.com/inference-sim/inference-sim/sim"
+	"strings"
 	"testing"
 )
 
@@ -140,5 +141,74 @@ func TestBranchGapRejectsUnsupportedAndKeepsDefaults(t *testing.T) {
 	}
 	if err = x.EnableBranchGap(nil, -1); err == nil {
 		t.Fatal("negative threshold accepted")
+	}
+}
+
+func TestBranchGapLinearJoinAndBackgroundNeverBoost(t *testing.T) {
+	data := strings.Replace(forkDAG, `"parent_ids":[0,2,1]`, `"parent_ids":[0,2]`, 1)
+	x, err := NewReplay(loadDAGTest(t, data), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = x.EnableBranchGap(map[string]int64{"65/2": 10, "64/0": 100000, "64/3": 200000, "65/1": 10}, 0); err != nil {
+		t.Fatal(err)
+	}
+	root := x.Start()[0]
+	admit(t, x, root)
+	children := complete(x, root, 100)
+	for _, req := range children {
+		admit(t, x, req)
+		if x.BranchGapBoosted(req, req.ArrivalTime) || req.SLOClass != "P3" {
+			t.Fatalf("linear/background call boosted: %s", req.ID)
+		}
+	}
+}
+
+func TestBranchGapRejectsDifferentAnchors(t *testing.T) {
+	// The parent continuation forks another branch later. This cannot be reduced
+	// to disjoint sequential tails with one shared anchor.
+	c := &Corpus{
+		families: []family{{id: "f", root: 0, sessions: []int{0}}},
+		sessions: []session{{id: "f", family: 0, requests: []int{0, 1, 2, 3, 4, 5}}},
+		requests: []request{{id: "0", prompt: 1}, {id: "1", prompt: 1}, {id: "2", prompt: 1}, {id: "3", prompt: 1}, {id: "4", prompt: 1}, {id: "5", prompt: 1}},
+		explicitDeps: []dependency{
+			{}, {prerequisites: []prerequisite{{request: 0}}}, {prerequisites: []prerequisite{{request: 0}}},
+			{prerequisites: []prerequisite{{request: 2}}}, {prerequisites: []prerequisite{{request: 2}}},
+			{prerequisites: []prerequisite{{request: 1}, {request: 3}, {request: 4}}},
+		},
+	}
+	x, err := NewReplay(c, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = x.EnableBranchGap(map[string]int64{"1/0": 1}, 0); err == nil || !strings.Contains(err.Error(), "shared divergence anchor") {
+		t.Fatalf("unsupported topology accepted: %v", err)
+	}
+}
+
+func TestBranchGapIndependentGroupsWithRepeatedSessionLabels(t *testing.T) {
+	data := forkDAG + "\n" + strings.Replace(forkDAG, `"id":"f"`, `"id":"g"`, 1)
+	x, err := NewReplay(loadDAGTest(t, data), Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = x.EnableBranchGap(map[string]int64{"65/2": 10, "64/0": 100, "64/3": 200, "65/1": 10}, 50); err != nil {
+		t.Fatal(err)
+	}
+	roots := x.Start()
+	var slow []*sim.Request
+	for _, root := range roots {
+		admit(t, x, root)
+		children := complete(x, root, 100)
+		for _, req := range children {
+			admit(t, x, req)
+			if strings.HasSuffix(req.ID, "/1") {
+				slow = append(slow, req)
+			}
+		}
+	}
+	x.BranchGapAdmitted(slow[0], 1100)
+	if x.BranchGapBoosted(slow[0], 1200) || !x.BranchGapBoosted(slow[1], 1200) {
+		t.Fatal("service progress leaked across repeated session labels")
 	}
 }
