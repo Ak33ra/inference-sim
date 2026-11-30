@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Replicate the three-tier routing result (README.md in this directory).
 #   research/writeups/three-tier-routing/replicate.sh [replicate.py args...]
+#   research/writeups/three-tier-routing/replicate.sh --prepare-only   # print the Go workspace path
 # Needs Go 1.27.2 on PATH, python3, zstd, git and patch. Sets up, under research/outputs/deps/
 # (gitignored): the pinned blis-catalog and blis-registry clones (unless BLIS_CATALOG and
 # BLIS_REGISTRY are set), and a copy of the llm-d router fork with llm-d-router-header-profile.patch
@@ -42,4 +43,8 @@ use $repo
 replace github.com/llm-d/llm-d-router => $fork
 EOF
 export GOWORK=$deps/three-tier-routing.go.work
+if [[ ${1:-} == --prepare-only ]]; then
+  printf '%s\n' "$GOWORK"
+  exit 0
+fi
 exec python3 -I "$here/replicate.py" "$@"

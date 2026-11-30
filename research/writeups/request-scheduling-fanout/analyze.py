@@ -17,6 +17,7 @@ import statistics
 import sys
 
 from verify_caas import analyze as verify_caas
+from verify_branch_gap import verify_forecasts
 from verify_steals import verify_audit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -230,10 +231,12 @@ def read_run(study, policy, seed, prefix_caching=False, family_count=189):
                 "CAAS admission count differs from requests plus readmissions")
         audit["caas"] = evidence
     if branch_enabled:
+        decisions = path / "branch-decisions.jsonl"
+        shapes = json.loads((study / "branch-gap-service.json").read_bytes())["shapes"]
         audit["branch_gap"] = {
             **branch_gap.verify_placements(workload, metrics, reserved),
-            **branch_gap.verify_admissions(path / "branch-decisions.jsonl", workload, metrics,
-                                          policy in branch_gap.PRIORITY)}
+            **branch_gap.verify_admissions(decisions, workload, metrics, policy in branch_gap.PRIORITY),
+            **verify_forecasts(workload, decisions, shapes, int(threshold))}
     return {"objects": objects, "roots": roots, "births": births,
             "audit": audit, "queue": queue_evidence(metrics, workload),
             "family_mean_request": {k: statistics.fmean(v) for k, v in family_requests.items()}}
