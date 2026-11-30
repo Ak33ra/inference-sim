@@ -21,8 +21,9 @@ from verify_steals import verify_audit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.semiclosed.verify_dag import verify
+import branch_gap
 
-POLICIES = ("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas")
+POLICIES = ("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas", *sorted(branch_gap.POLICIES))
 SEEDS = range(42, 47)
 KINDS = ("request", "session", "fork", "family")
 STATISTICS = ("mean_s", "p50_s", "p99_s")
@@ -133,6 +134,36 @@ def read_run(study, policy, seed, prefix_caching=False, family_count=189):
     replays = [command for command in commands if "replay" in command]
     require(len(replays) == 1, "expected one saved replay command")
     require(("--research-caas" in replays[0]) == (policy == "caas"), "CAAS flag differs from policy label")
+    branch_enabled = policy in branch_gap.POLICIES
+    reserved = policy in branch_gap.RESERVED
+    replay = replays[0]
+    require(("--research-branch-gap-manifest" in replay) == branch_enabled,
+            "branch-gap manifest flag differs from policy label")
+    require(("--research-branch-gap-priority" in replay) == (policy in branch_gap.PRIORITY),
+            "branch-gap priority flag differs from policy label")
+    if branch_enabled:
+        settings = json.loads((study / "settings.json").read_text())
+        threshold = replay[replay.index("--research-branch-gap-threshold-us") + 1]
+        require(int(threshold) == settings["branch_gap_threshold_us"], "branch-gap threshold differs")
+        manifest_hash = hashlib.sha256((study / "branch-gap-service.json").read_bytes()).hexdigest()
+        require(manifest_hash == settings["branch_gap_manifest_sha256"], "branch-gap manifest changed")
+        calibration = json.loads((study / "branch-gap-calibration.json").read_text())
+        require(calibration["source_sha256"] == manifest_hash and
+                calibration["binary_sha256"] == settings["binary_sha256"] and calibration["probe_shapes"],
+                "branch-gap calibration provenance differs")
+    if branch_enabled or any(p in replay for p in branch_gap.ENV_KEYS):
+        expected_env = list(branch_gap.replay_environment((), policy))
+        require(replay[:len(expected_env)] == expected_env, "incorrect per-arm research environment")
+        assignments = [arg for arg in replay if any(arg.startswith(k + "=") for k in branch_gap.ENV_KEYS)]
+        require(len(assignments) == (2 if reserved else 0), "research environment leaked between arms")
+    router_path = Path(__file__).resolve().parents[2] / "configs/routers" / ("jsq-3tier.yaml" if reserved else "jsq.yaml")
+    if reserved:
+        require("--allow-experimental-plugins=true" in serving["router"].get("epp_flags", []),
+                "reserved router lacks experimental plugin opt-in")
+    expected_router_hash = hashlib.sha256(router_path.read_bytes()).hexdigest()
+    require(serving["router"]["sha256"] == expected_router_hash, "unexpected router for study arm")
+    require(hashlib.sha256((path / "router.yaml").read_bytes()).hexdigest() == expected_router_hash,
+            "saved router differs from resolved router")
     split_enabled = "--research-local-split-service-manifest" in replays[0]
     require(split_enabled == (policy == "split"), "local SPLIT flag differs from policy label")
     require(("--research-request-sjf-service-manifest" in replays[0]) == (policy == "oracle-sjf"),
@@ -198,6 +229,11 @@ def read_run(study, policy, seed, prefix_caching=False, family_count=189):
         require(actual["admissions"] == len(workload["requests"]) + metrics["preemption_count"],
                 "CAAS admission count differs from requests plus readmissions")
         audit["caas"] = evidence
+    if branch_enabled:
+        audit["branch_gap"] = {
+            **branch_gap.verify_placements(workload, metrics, reserved),
+            **branch_gap.verify_admissions(path / "branch-decisions.jsonl", workload, metrics,
+                                          policy in branch_gap.PRIORITY)}
     return {"objects": objects, "roots": roots, "births": births,
             "audit": audit, "queue": queue_evidence(metrics, workload),
             "family_mean_request": {k: statistics.fmean(v) for k, v in family_requests.items()}}
@@ -226,7 +262,7 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False, seed
                 source_hash, hardware = audit["logical_source_sha256"], audit["hardware"]
             require(audit["logical_source_sha256"] == source_hash, "logical source differs across runs")
             require(audit["hardware"] == hardware, "hardware differs across runs")
-            require(audit["router_sha256"] == runs[seeds[0], "fcfs"]["audit"]["router_sha256"], "router differs across runs")
+
             baseline = runs[seed, "fcfs"]
             require(audit["input_sha256"] == baseline["audit"]["input_sha256"], "paired seed inputs differ")
             require(audit["simulation_seed"] == seed, "simulator seed differs from paired arrival seed")

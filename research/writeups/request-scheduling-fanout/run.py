@@ -4,6 +4,7 @@ import concurrent.futures
 from dataclasses import replace
 import json
 import os
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,8 @@ import replicate as cohort
 from research.policy_study.run import digest, write_json
 from research.request_split.oracle import build_service_manifest, calibrate, engine_fingerprint
 from research.semiclosed.run import execute, prepare
+
+import branch_gap
 
 ORACLE_POLICIES = {"split", "oracle-sjf"}
 
@@ -46,6 +49,9 @@ def run(study, path, seed, policy, args):
     config["trace"] = {"format": "weka-dag", "path": str(path)}
     config["output"] = str(out)
     config["serving"]["router"] = {"endpoint_picker_config": str(cohort.ROUTERS["jsq"])}
+    if policy in branch_gap.RESERVED:
+        config["serving"]["router"] = {"endpoint_picker_config": str(cohort.ROUTERS["tier-40-60"]),
+                                         "epp_flags": cohort.EPP_FLAGS}
     config["serving"]["scheduler"] = {"name": "sjf" if policy in ("sjf", "oracle-sjf", "cached-spf") else "fcfs"}
     config["serving"]["engine"]["enable_prefix_caching"] = args.prefix_caching
     config["run"] = {"seed": seed, "series_interval_s": 1,
@@ -69,6 +75,13 @@ def run(study, path, seed, policy, args):
         commands[2] += ("--research-cache-aware-spf",)
     elif policy == "caas":
         commands[2] += ("--research-caas", "--research-caas-decisions", str(out / "caas-decisions.jsonl"))
+    if policy in branch_gap.POLICIES:
+        commands[2] += ("--research-branch-gap-manifest", str(study / "branch-gap-service.json"),
+                        "--research-branch-gap-threshold-us", str(round(args.branch_gap_seconds * 1e6)),
+                        "--research-branch-gap-decisions", str(out / "branch-decisions.jsonl"))
+        if policy in branch_gap.PRIORITY:
+            commands[2] += ("--research-branch-gap-priority",)
+    commands[2] = branch_gap.replay_environment(commands[2], policy)
     if execute(replace(plan, commands=tuple(commands))):
         raise RuntimeError(f"replay failed: {out}")
 
@@ -107,8 +120,12 @@ def main():
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--rate", type=float, default=4.0, help="Poisson family arrivals per second")
     parser.add_argument("--reuse-oracle", type=Path, help="Validated service.json from the same cohort and engine")
+    parser.add_argument("--branch-gap-manifest", type=Path,
+                        help="Existing cold service.json from request_split calibration; required for branch-gap arms")
+    parser.add_argument("--branch-gap-seconds", type=float, default=20,
+                        help="Minimum forecast gap in seconds (default: 20)")
     parser.add_argument("--seeds", nargs="+", type=int, default=cohort.SEEDS)
-    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas"),
+    parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas", *sorted(branch_gap.POLICIES)),
                         default=["fcfs", "sjf", "split"], help="sjf ranks by full prompt length, cached-spf by uncached prefill")
     parser.add_argument("--prefix-caching", action="store_true", help="Enable replica-local prefix caching in all selected arms")
     parser.add_argument("--double-cohort", action="store_true", help="Append a separately identified copy of each family in seed+1 order")
@@ -120,6 +137,12 @@ def main():
         parser.error("The isolated-service calibration for split and oracle-sjf requires prefix caching off")
     if args.jobs < 1 or len(set(args.arms)) != len(args.arms) or len(set(args.seeds)) != len(args.seeds):
         parser.error("Specify a positive job count and unique arms and seeds.")
+    if not math.isfinite(args.branch_gap_seconds) or args.branch_gap_seconds < 0:
+        parser.error("--branch-gap-seconds must be finite and nonnegative")
+    if branch_gap.POLICIES.intersection(args.arms) and args.branch_gap_manifest is None:
+        parser.error("Branch-gap arms require --branch-gap-manifest pointing to an existing cold service.json")
+    if args.branch_gap_manifest:
+        args.branch_gap_manifest = args.branch_gap_manifest.resolve(strict=True)
     study = args.study.resolve()
     args.binary = args.binary.resolve(strict=True)
     study.mkdir(parents=True, exist_ok=True)
@@ -130,6 +153,9 @@ def main():
         signature["prefix_caching"] = True
     if args.double_cohort:
         signature["double_cohort"] = True
+    if args.branch_gap_manifest:
+        signature["branch_gap_manifest_sha256"] = digest(args.branch_gap_manifest)
+        signature["branch_gap_threshold_us"] = round(args.branch_gap_seconds * 1e6)
     for key in ("catalog", "registry"):
         signature[key + "_commit"] = subprocess.check_output(
             ["git", "-C", signature[key], "rev-parse", "HEAD"], text=True).strip()
@@ -141,6 +167,11 @@ def main():
     families = cohort.load_families(study)
     traces = {s: cohort_trace(study, families, s, args.double_cohort) for s in args.seeds}
     jobs = [(s, p) for s in args.seeds for p in args.arms]
+
+    if branch_gap.POLICIES.intersection(args.arms):
+        calibration_config = cohort.oi.template()
+        calibration_config.update(catalog=signature["catalog"], registry=signature["registry"])
+        branch_gap.verify_manifest(args.branch_gap_manifest, study, args.binary, calibration_config)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         results = []
