@@ -122,8 +122,8 @@ def main():
     parser.add_argument("--reuse-oracle", type=Path, help="Validated service.json from the same cohort and engine")
     parser.add_argument("--branch-gap-manifest", type=Path,
                         help="Existing cold service.json from request_split calibration; required for branch-gap arms")
-    parser.add_argument("--branch-gap-seconds", type=float, default=20,
-                        help="Minimum forecast gap in seconds (default: 20)")
+    parser.add_argument("--branch-gap-seconds", type=float, default=0,
+                        help="Minimum lead over the runner-up in seconds. Default 0 prioritizes any unique leader.")
     parser.add_argument("--seeds", nargs="+", type=int, default=cohort.SEEDS)
     parser.add_argument("--arms", nargs="+", choices=("fcfs", "sjf", "split", "oracle-sjf", "cached-spf", "caas", *sorted(branch_gap.POLICIES)),
                         default=["fcfs", "sjf", "split"], help="sjf ranks by full prompt length, cached-spf by uncached prefill")

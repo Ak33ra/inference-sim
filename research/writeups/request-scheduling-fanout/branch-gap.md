@@ -2,6 +2,8 @@
 
 With all eight replicas shared, boosting a branch when its forecast lead reached 20 seconds changed mean family completion by **−0.04%, −0.08% and +0.06%** at 4, 8 and 16 root families/s. Reserving two replicas increased mean family completion time under FCFS by **19.5–20.4%** across those rates. Adding the same local priority to the reserved pool changed its mean by less than 0.1% at every rate. Across the four workloads, the reserved pair handled only 0.98–1.04% of requests.
 
+The follow-up measures family slowdown for these same runs and repeats the shared and reserved comparisons at zero and five seconds. [Family slowdown and the effect of the cutoff](branch-gap-thresholds.md)
+
 ## Family and batch completion
 
 All times are simulated seconds. Each family gets one vote in its mean, median and p99, measured from family arrival to its final completion. Those distributions pool five matched seeds on the original cohort. Batch time runs from the first root arrival to the last completion and is averaged across seeds. The doubled cohort uses one seed. [Per-seed and pooled timings](branch-gap-results.csv)

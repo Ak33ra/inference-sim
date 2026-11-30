@@ -1024,7 +1024,7 @@ func init() {
 	registerLocalSplitFlags(replayCmd)
 	replayCmd.Flags().StringVar(&requestSJFManifest, "research-request-sjf-service-manifest", "", "With --scheduler sjf, rank each ready request by the calibrated isolated service time for its prompt and output lengths")
 	replayCmd.Flags().StringVar(&researchBranchGapManifest, "research-branch-gap-manifest", "", "Research: isolated request shape service times for the branch gap oracle")
-	replayCmd.Flags().Int64Var(&researchBranchGapThresholdUs, "research-branch-gap-threshold-us", 20000000, "Research: branch gap boost threshold in microseconds")
+	replayCmd.Flags().Int64Var(&researchBranchGapThresholdUs, "research-branch-gap-threshold-us", 0, "Research: minimum forecast lead in microseconds (zero prioritizes any unique leader)")
 	replayCmd.Flags().BoolVar(&researchBranchGapPriority, "research-branch-gap-priority", false, "Research: prioritize boosted native FCFS contenders")
 	replayCmd.Flags().StringVar(&researchBranchGapDecisions, "research-branch-gap-decisions", "", "Research: stream every successful branch gap admission as JSONL")
 	replayCmd.Flags().BoolVar(&researchCAAS, "research-caas", false, "Research: online critical-branch queue priority on native FCFS semi-closed replay")

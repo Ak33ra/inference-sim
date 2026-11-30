@@ -19,6 +19,7 @@ import sys
 from verify_caas import analyze as verify_caas
 from verify_branch_gap import verify_forecasts
 from verify_steals import verify_audit
+import family_slowdown
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from research.semiclosed.verify_dag import verify
@@ -338,15 +339,21 @@ def analyze(study, policies=("fcfs", "sjf", "split"), prefix_caching=False, seed
             aggregate.append(row)
     output = study / "analysis"
     output.mkdir(exist_ok=True)
+    family_seconds = {key: {family: value for (family,), value in run["objects"]["family"].items()}
+                      for key, run in runs.items()}
+    slowdown = family_slowdown.study_rows(family_seconds, {s: runs[s, "fcfs"]["births"] for s in seeds},
+                                          family_slowdown.references(prefix_caching))
     for name, rows in (("seed_statistics", seed_stats), ("paired_seed_changes", paired),
                        ("aggregate", aggregate), ("queue_evidence", queues),
-                       ("family_pairs", family_pairs), ("family_request_discordance", discordance)):
+                       ("family_pairs", family_pairs), ("family_request_discordance", discordance),
+                       ("family_slowdown", slowdown)):
         write_csv(output / f"{name}.csv", rows)
     summary = {"definitions": {
         "request": "completion minus arrival, lifecycle E2E, seconds",
         "session": "last request completion minus first request arrival, seconds",
         "fork": "last direct child-session completion minus root spawn completion; at least two children; seconds",
         "family": "last family request completion minus root birth, seconds",
+        "family_slowdown": "each family's elapsed time divided by its isolated elapsed time; published uses the cache-off routing oracle; cache_on_jsq uses the best of five isolated cache-on JSQ seeds; middle_by_arrival drops the first and last floor(N/10) roots per seed",
         "p50": "median, averaging the two middle observations for even counts",
         "p99": "linear interpolation at (n - 1) * 0.99",
         "paired_change": "100 * (policy statistic / same-seed FCFS statistic - 1); negative is faster",

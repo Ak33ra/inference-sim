@@ -71,6 +71,24 @@ func TestBranchGapLiveQueueCatchupAndPreemption(t *testing.T) {
 	}
 }
 
+func TestZeroBranchGapBoostsOnlyAStrictLead(t *testing.T) {
+	x := gapReplay(t, map[string]int64{"65/2": 10, "64/0": 100, "64/3": 101, "65/1": 10}, 0)
+	root := x.Start()[0]
+	admit(t, x, root)
+	children := complete(x, root, 100)
+	short, long := findRequest(t, children, "f/2"), findRequest(t, children, "f/1")
+	admit(t, x, short)
+	admit(t, x, long)
+	now := long.ArrivalTime
+	if !x.BranchGapBoosted(long, now) || x.BranchGapBoosted(short, now) {
+		t.Fatal("expected only the branch with a one-microsecond lead to qualify")
+	}
+	x.BranchGapAdmitted(long, now)
+	if x.BranchGapBoosted(short, now+1) || x.BranchGapBoosted(long, now+1) {
+		t.Fatal("equal remaining times should keep both branches in FCFS")
+	}
+}
+
 // Build a single divergence with a sequential child and a root continuation.
 func TestBranchGapSuffixDelayAndParentContinuation(t *testing.T) {
 	c := &Corpus{

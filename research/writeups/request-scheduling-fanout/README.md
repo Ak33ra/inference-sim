@@ -12,6 +12,8 @@ A CAAS adaptation gives inference priority to branches with more completed turns
 
 The branch oracle uses future prompt and decode lengths to advance the longest remaining path to a join. Four matched arms isolate the effects of local priority and reserving two replicas. [Clairvoyant branch priority](branch-gap.md)
 
+The slowdown study divides each family's loaded time by its isolated time, reports median and p99 alongside the mean, and compares branch-priority cutoffs of 0, 5 and 20 seconds. [Family slowdown and threshold results](branch-gap-thresholds.md) · [Earlier request-policy slowdowns](request-policy-slowdown.csv)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
