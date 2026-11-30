@@ -12,13 +12,17 @@ import (
 // In the simulator, this models the pool of incoming requests
 // that are waiting for their next opportunity to be processed in a batch.
 type WaitQueue struct {
-	caas  *caasQueue
-	queue []*Request // FIFO queue of requests
+	caas      *caasQueue
+	branchGap *branchGapQueue
+	queue     []*Request // FIFO queue of requests
 }
 
 // Enqueue adds a request to the back of the wait queue.
 func (wq *WaitQueue) Enqueue(r *Request) {
 	wq.queue = append(wq.queue, r)
+	if wq.branchGap != nil {
+		wq.branchGap.enter(r, false)
+	}
 	if wq.caas != nil {
 		wq.caas.enter(r)
 		wq.caas.order(wq.queue)
@@ -72,6 +76,9 @@ func (wq *WaitQueue) PrependFront(req *Request) {
 		panic("PrependFront: req must not be nil")
 	}
 	wq.queue = append([]*Request{req}, wq.queue...)
+	if wq.branchGap != nil {
+		wq.branchGap.enter(req, true)
+	}
 	if wq.caas != nil {
 		wq.caas.enter(req)
 		wq.caas.order(wq.queue)
@@ -113,6 +120,9 @@ func (wq *WaitQueue) Remove(req *Request) bool {
 	for i, r := range wq.queue {
 		if r == req {
 			wq.queue = append(wq.queue[:i], wq.queue[i+1:]...)
+			if wq.branchGap != nil {
+				delete(wq.branchGap.ranks, req)
+			}
 			if wq.caas != nil {
 				delete(wq.caas.keys, req)
 			}
@@ -129,6 +139,9 @@ func (wq *WaitQueue) DequeueBatch() *Request {
 		return nil
 	}
 	batch := wq.queue[0]
+	if wq.branchGap != nil {
+		delete(wq.branchGap.ranks, batch)
+	}
 	wq.queue = wq.queue[1:]
 	return batch
 }

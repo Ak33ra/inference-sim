@@ -65,6 +65,7 @@ func (eq *EventQueue) Pop() any {
 // (e.g., cfg.TotalKVBlocks resolves to cfg.KVCacheConfig.TotalKVBlocks).
 type SimConfig struct {
 	ResearchCAAS             *CAASReport
+	ResearchBranchGap        *BranchGapConfig
 	ResearchScheduler        *ResearchSchedulerRuntime
 	ResearchRequestServiceUs map[string]int64 // Positive isolated service time for every replay request.
 	ResearchCacheAwareSPF    bool
@@ -295,6 +296,12 @@ func NewSimulator(cfg SimConfig, kvStore KVStore, latencyModel LatencyModel) (*S
 		specDraftSlots:            cfg.DraftSlots(),
 		latencyModel:              latencyModel,
 		sloMap:                    NewSLOPriorityMap(cfg.SLOPriorityOverrides),
+	}
+	if cfg.ResearchBranchGap != nil {
+		if cfg.ResearchBranchGap.Oracle == nil || cfg.Offload.IsEnabled() || cfg.KVCPUBlocks > 0 || cfg.HasAdapters() || cfg.ResearchCAAS != nil || cfg.ResearchScheduler != nil || cfg.ResearchCacheAwareSPF || cfg.ResearchRequestServiceUs != nil || (cfg.Scheduler != "" && cfg.Scheduler != "fcfs") || (cfg.PreemptionPolicy != "" && cfg.PreemptionPolicy != "fcfs") {
+			return nil, fmt.Errorf("branch gap requires an oracle and native FCFS without offload, LoRA, or other study schedulers")
+		}
+		s.WaitQ.branchGap = &branchGapQueue{config: cfg.ResearchBranchGap, now: func() int64 { return s.Clock }, ranks: make(map[*Request]int64)}
 	}
 	if cfg.ResearchCAAS != nil {
 		if cfg.Offload.IsEnabled() || cfg.KVCPUBlocks > 0 || cfg.HasAdapters() {
@@ -1045,6 +1052,9 @@ func (sim *Simulator) scheduleBatch(now int64) {
 		sim.scheduler.OrderQueue(reqs, now)
 		if sim.WaitQ.caas != nil {
 			sim.WaitQ.caas.order(reqs)
+		}
+		if sim.WaitQ.branchGap != nil {
+			sim.WaitQ.branchGap.order(reqs)
 		}
 		holdingKVFirst(reqs)
 	})

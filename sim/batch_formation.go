@@ -655,6 +655,9 @@ func allocateBatchKV(ctx BatchContext, req *Request, start, end int64, cached []
 // requests were skipped ahead of it (offload deferral) it is at index `skipped` and
 // removed by pointer identity via the O(n) Remove.
 func dequeueAdmitted(wq *WaitQueue, req *Request, skipped int) {
+	if wq.branchGap != nil {
+		wq.branchGap.admitted(req, wq.Items())
+	}
 	if wq.caas != nil {
 		wq.caas.admitted(req, wq.Items())
 		wq.Remove(req)
@@ -804,6 +807,9 @@ func NewBatchFormation(preemptionPolicy string) BatchFormation {
 }
 
 func resetPreemptedRequest(req *Request, ctx BatchContext) {
+	if ctx.WaitQ.branchGap != nil {
+		ctx.WaitQ.branchGap.config.Oracle.BranchGapPreempted(req, ctx.Now)
+	}
 	if req.TTFTSet && req.ProgressIndex >= req.PrefillEnd() {
 		req.resumeEnd = req.ProgressIndex + 1
 	}

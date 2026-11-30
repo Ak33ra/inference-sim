@@ -135,6 +135,9 @@ func validateSemiClosedDeployment(x *semiclosed.Replay, prefill, decode, shared 
 }
 
 func saveSemiClosedReport(x *semiclosed.Replay) error {
+	if researchBranchGapConfig != nil && researchBranchGapConfig.DecisionError() != nil {
+		return researchBranchGapConfig.DecisionError()
+	}
 	if researchCAASReport != nil && researchCAASReport.DecisionError() != nil {
 		return researchCAASReport.DecisionError()
 	}

@@ -74,6 +74,9 @@ Example:
 		}
 		logrus.SetLevel(level)
 		validateRouterFlags()
+		if err := validateBranchGapFlags(); err != nil {
+			logrus.Fatal(err)
+		}
 		if err := validateCAASFlags(); err != nil {
 			logrus.Fatal(err)
 		}
@@ -106,6 +109,9 @@ Example:
 		// Same as runCmd: the deployment and the engine knobs come
 		// from the scenario and the kernel, resolved before any gate reads them.
 		adoptKernelDeployment(cmd)
+		if err := validateBranchGapFlags(); err != nil {
+			logrus.Fatal(err)
+		}
 		if err := validateCAASFlags(); err != nil {
 			logrus.Fatal(err)
 		}
@@ -669,6 +675,26 @@ Example:
 			}
 			logrus.Infof("Oracle request SJF: ranked %d requests by calibrated prefill/decode service time", len(config.ResearchRequestServiceUs))
 		}
+		researchBranchGapConfig = nil
+		if researchBranchGapManifest != "" {
+			shapes, err := cluster.LoadRequestServiceTimes(researchBranchGapManifest)
+			if err != nil {
+				logrus.Fatalf("branch gap manifest: %v", err)
+			}
+			if err := semiClosed.EnableBranchGap(shapes, researchBranchGapThresholdUs); err != nil {
+				logrus.Fatal(err)
+			}
+			researchBranchGapConfig = &sim.BranchGapConfig{Oracle: semiClosed, Priority: researchBranchGapPriority}
+			if researchBranchGapDecisions != "" {
+				f, err := os.Create(researchBranchGapDecisions)
+				if err != nil {
+					logrus.Fatal(err)
+				}
+				defer f.Close()
+				researchBranchGapConfig.Decisions = f
+			}
+			config.ResearchBranchGap = researchBranchGapConfig
+		}
 		cs = cluster.NewClusterSimulator(config, cluster.NewSliceRequestSource(requests), onRequestDone)
 		// INV-13: the router the trace was recorded with, unless the command line names one.
 		router := reconcileReplayRouter(cmd, traceData.Header.Router)
@@ -996,6 +1022,10 @@ func init() {
 	registerSemiClosedReplayFlags(replayCmd)
 	registerLocalSplitFlags(replayCmd)
 	replayCmd.Flags().StringVar(&requestSJFManifest, "research-request-sjf-service-manifest", "", "With --scheduler sjf, rank each ready request by the calibrated isolated service time for its prompt and output lengths")
+	replayCmd.Flags().StringVar(&researchBranchGapManifest, "research-branch-gap-manifest", "", "Research: isolated request shape service times for the branch gap oracle")
+	replayCmd.Flags().Int64Var(&researchBranchGapThresholdUs, "research-branch-gap-threshold-us", 20000000, "Research: branch gap boost threshold in microseconds")
+	replayCmd.Flags().BoolVar(&researchBranchGapPriority, "research-branch-gap-priority", false, "Research: prioritize boosted native FCFS contenders")
+	replayCmd.Flags().StringVar(&researchBranchGapDecisions, "research-branch-gap-decisions", "", "Research: stream every successful branch gap admission as JSONL")
 	replayCmd.Flags().BoolVar(&researchCAAS, "research-caas", false, "Research: online critical-branch queue priority on native FCFS semi-closed replay")
 	replayCmd.Flags().StringVar(&researchCAASDecisions, "research-caas-decisions", "", "With --research-caas, stream all deeper-over-FIFO admission witnesses as JSONL")
 	replayCmd.Flags().BoolVar(&cacheAwareSPF, "research-cache-aware-spf", false, "With --scheduler sjf, rank ready requests by prefill tokens left after replica-local GPU prefix hits")
