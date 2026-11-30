@@ -4,6 +4,8 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 import json
 
+from verify_caas import realized_critical_paths
+
 
 def incoming_paths(request, requests):
     paths = []
@@ -93,12 +95,20 @@ def verify_forecasts(workload, path, manifest, threshold):
             finishes = [tail.ends[-1] if tail.ends else 0 for tail in tails]
             counts["routing_boosts_on_last_join_branch"] += finishes[snapshot["branch_index"]] == max(finishes)
     first = set()
+    critical_paths = realized_critical_paths(requests)
     for d in decisions:
         rid, fifo, now = d["request_id"], d["fifo_request_id"], d["now_us"]
         # Both keys were evaluated immediately before this scheduling step's admissions.
         keys = [(rid, d["boosted"])]
         if rid != fifo:
             keys.append((fifo, d["fifo_boosted"]))
+            fifo_starts = admissions[fifo]
+            next_start = fifo_starts[bisect_left(fifo_starts, now)]
+            counts["reorders_fifo_started_later"] += next_start > now
+            chosen_family, fifo_family = requests[rid]["trace_id"], requests[fifo]["trace_id"]
+            counts["reorders_same_family"] += chosen_family == fifo_family
+            counts["chosen_on_path"] += rid in critical_paths[chosen_family]
+            counts["fifo_on_path"] += fifo in critical_paths[fifo_family]
         for key, flag in keys:
             _, boost = expected(key, now)
             if boost is not None:
