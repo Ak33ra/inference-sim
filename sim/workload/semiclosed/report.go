@@ -62,6 +62,8 @@ type SessionReport struct {
 }
 
 type RequestReport struct {
+	RoutingBranchGapBoosted    *bool                `json:"routing_branch_gap_boosted,omitempty"`
+	RoutingBranchGap           *BranchGapSnapshot   `json:"routing_branch_gap,omitempty"`
 	CAASHistory                *sim.CAASHistory     `json:"caas_history,omitempty"`
 	RequestID                  string               `json:"request_id"`
 	TraceID                    string               `json:"trace_id"`
@@ -118,7 +120,7 @@ func (x *Replay) Summary() Report {
 		tokens.OutputTokens += int64(req.output)
 		r.SourceTokensByState[s.state] = tokens
 		session := c.sessions[req.session]
-		rr := RequestReport{CAASHistory: s.caasHistory, RequestID: req.id, TraceID: c.families[session.family].id, SessionID: session.id, Step: req.step,
+		rr := RequestReport{RoutingBranchGapBoosted: s.routingBranchGapBoosted, RoutingBranchGap: s.routingBranchGap, CAASHistory: s.caasHistory, RequestID: req.id, TraceID: c.families[session.family].id, SessionID: session.id, Step: req.step,
 			StartMs: req.startMs, EndMs: req.endMs, PromptTokens: req.prompt, OutputTokens: req.output, State: s.state, Reason: s.reason,
 			DelayUs: x.deps[i].delayUs, Prerequisites: []PrerequisiteReport{}, RoutingClass: s.tierClass,
 			ObservedWorkBefore: s.observedWorkBefore, ObservedWorkAfterAdmission: s.observedWorkAfterAdmission,

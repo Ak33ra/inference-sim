@@ -47,6 +47,8 @@ func (c CausalTierConfig) Validate() error {
 }
 
 type requestState struct {
+	routingBranchGap           *BranchGapSnapshot
+	routingBranchGapBoosted    *bool
 	caasHistory                *sim.CAASHistory
 	state                      State
 	request                    *sim.Request
@@ -65,6 +67,7 @@ type requestState struct {
 // Replay owns lifecycle state on the cluster's event goroutine. Only requests
 // whose prerequisites are satisfied enter the cluster's arrival queue.
 type Replay struct {
+	branchGap          *branchGap
 	caas               *sim.CAASReport
 	corpus             *Corpus
 	policy             JoinPolicy
@@ -246,6 +249,16 @@ func (x *Replay) Gate(req *sim.Request, now int64) (bool, []*sim.Request) {
 		x.familyObservedWork[fi] = saturatedAdd(x.familyObservedWork[fi], int64(r.prompt))
 		s.observedWorkAfterAdmission = x.familyObservedWork[fi]
 		s.tierClass = causalTier(x.familyObservedWork[fi], x.causalTiers.Thresholds)
+		req.SLOClass = s.tierClass
+	}
+	if x.branchGap != nil {
+		s.routingBranchGap = x.BranchGapState(req, now)
+		boosted := s.routingBranchGap != nil && s.routingBranchGap.Boosted
+		s.routingBranchGapBoosted = pointer(boosted)
+		s.tierClass = "P3"
+		if boosted {
+			s.tierClass = "P1"
+		}
 		req.SLOClass = s.tierClass
 	}
 	req.InputTokens = make([]sim.TokenID, r.prompt)
