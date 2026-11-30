@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Size-weighted routing with prefix caching on (ROUTING_EXPERIMENT_PREFIX.md).
 
-    psweep.py prepare SEED...                # build the tagged family files (serially; before any run)
+    psweep.py prepare SEED... [GROUP...]     # build the tagged family files (serially; before any run)
     psweep.py --rate R --seeds 43 GROUP...   # run the groups' jobs, all in parallel
     psweep.py --rate R pool                  # pooled seeds 42-46 for every job run on all five
 
-Groups: P1, P2, P3 (seed-43 rounds 1-3) and C (the five-seed confirmation); reproduce_prefix.sh runs
-them all. V (the baseline and 1/T^2 pw 2 only) is reproduce_prefix.sh --check. Every router is pc-prefix1-active1 with its active-request scorer replaced by
+Groups (ROUTING_EXPERIMENT_PREFIX.md):
+- P1, P2, P3 (seed 43) and C (seeds 42, 44-46): size weights; reproduce_prefix.sh runs them, and
+  V (the baseline and 1/T^2 pw 2, seed 43) is its --check.
+- K, K2, K3 (seed 43) and C2 (seeds 42, 44-46): KV-aware load, the miss cost, critical-path weights.
+- A1, A2 (seed 43), C3 and C4 (seeds 42, 44-46): family age (projected-slowdown boost, least laxity).
+- BEST (all five seeds): the baseline, 1/T^2 pw 2, crit-2-3 and crit-2-3 + least laxity 3, the
+  routers of the headline table; reproduce_family.sh runs it, and V2 (the baseline and the best
+  router, seed 43) is its --check. Every router is pc-prefix1-active1 with its active-request scorer replaced by
 research-size-weight-scorer (marginal), beside the prefix-cache scorer (weight 1); the size scorer's
 profile weight pw is 1 unless the job name ends in -pw<n>. The baseline ("pc11",
 pc-prefix1-active1 itself) is run at the same rate and seed, and each finished run appends a line to
@@ -28,14 +34,26 @@ SEEDS = [42, 43, 44, 45, 46]
 
 
 def t_ref():
-    rows = [r for p in ("data-prefix/root_e2e.csv", "data-prefix/oolong/root_e2e.csv")
-            for r in csv.DictReader((REPO / "research/outputs/optrouting" / p).open())]
+    sys.path.insert(0, str(HERE)); argv, sys.argv = sys.argv, sys.argv[:1]
+    import experiment as e  # its DATA_PREFIX follows $ROUTING_PREFIX_DATA
+    sys.argv = argv
+    rows = [r for p in ("root_e2e.csv", "oolong/root_e2e.csv") for r in csv.DictReader((e.DATA_PREFIX / p).open())]
     return statistics.median(float(r["root_median_s"]) for r in rows)
 
 
-def size_cfg(what, params, pw=1):
-    """pw: the size scorer's weight in the profile (the prefix-cache scorer keeps weight 1)."""
+def size_cfg(what, params, pw=1, extra=(), prefix=1):
+    """pw: the size scorer's weight in the profile; prefix: the prefix-cache scorer's (0 drops it);
+    extra: (plugin type, weight) pairs added to the profile, e.g. kv-cache-utilization-scorer."""
     text = BASE_CFG.read_text()
+    for typ, wt in extra:
+        for a, b in (("- type: max-score-picker\n", f"- type: {typ}\n- type: max-score-picker\n"),
+                     ("  - pluginRef: max-score-picker\n", f"  - pluginRef: {typ}\n    weight: {wt}\n  - pluginRef: max-score-picker\n")):
+            assert text.count(a) == 1, a
+            text = text.replace(a, b)
+    if prefix != 1:
+        a = "  - pluginRef: prefix-cache-scorer\n    weight: 1\n"
+        assert text.count(a) == 1, a
+        text = text.replace(a, f"  - pluginRef: prefix-cache-scorer\n    weight: {prefix}\n" if prefix else "")
     body = "".join(f"    {k}: {json.dumps(v)}\n" for k, v in params.items())
     for a, b in (("- type: active-request-scorer\n",
                   f"- type: research-size-weight-scorer\n  name: size\n  parameters:\n{body}"),
@@ -48,8 +66,8 @@ def size_cfg(what, params, pw=1):
 def jobs_for(group):
     J = []
     mar = lambda a, w: {"weight": w, "mode": "marginal", "alpha": a, "refSeconds": round(t_ref(), 3)}
-    def add(name, what, params, args, pw=1):
-        J.append({"name": name, "cfg": size_cfg(what + (f", profile weight {pw}" if pw != 1 else ""), params, pw),
+    def add(name, what, params, args, pw=1, extra=(), prefix=1):
+        J.append({"name": name, "cfg": size_cfg(what + (f", profile weight {pw}" if pw != 1 else ""), params, pw, extra, prefix),
                   "args": args + ["--short-frac", "0.4"]})
     if group == "P1":  # first batch: the no-prefix winners and their baselines
         J.append({"name": "pc11", "cfg": None, "args": ["--short-frac", "0.4"]})
@@ -76,6 +94,75 @@ def jobs_for(group):
         add("geo-mar-a2-w1-pw3", "1/(T R), w = 1", mar(2, 1), ["--tag-size", "geo"], 3)
         add("size-mar-a3-w1-pw2", "1/T^3, w = 1", mar(3, 1), ["--tag-opt"], 2)
         add("t2r-mar-a3-w1-pw2", "1/(T^2 R), w = 1", mar(3, 1), ["--tag-size", "t2r"], 2)
+    if group == "K":  # under load: KV-aware load, the miss priced in the cost, critical-path weights
+        kvu = "kv-cache-utilization-scorer"
+        J.append({"name": "pc11-kvu1", "cfg": size_cfg("control: pc-prefix1-active1 + KV utilization 1",
+                  {"weight": 1, "mode": "marginal", "classWeights": {"S": 1, "L": 1}}, 1, [(kvu, 1)]),
+                  "args": ["--tag-classes", "--short-frac", "0.4"]})
+        for kw in (1, 2):
+            add(f"size-mar-a2-w1-pw2-kvu{kw}", f"1/T^2, w = 1, + KV utilization {kw}", mar(2, 1), ["--tag-opt"], 2, [(kvu, kw)])
+        for pw in (1, 2, 4):
+            add(f"tok-mar-a2-w1-pw{pw}", "1/T^2, w = 1, load in tokens", {**mar(2, 1), "load": "tokens"}, ["--tag-opt"], pw)
+        for c in ("1e-05", "4e-05", "0.00016"):
+            add(f"miss{c}-mar-a2-w1", f"1/T^2, w = 1, missCost {c}, no prefix scorer",
+                {**mar(2, 1), "missCost": float(c)}, ["--tag-opt"], 1, (), 0)
+        for c in (1, 4, 16):
+            add(f"tokmiss{c}-mar-a2-w1", f"1/T^2, w = 1, load in tokens, missCost {c}, no prefix scorer",
+                {**mar(2, 1), "load": "tokens", "missCost": c}, ["--tag-opt"], 1, (), 0)
+        for m in ("crit", "slack"):
+            add(f"{m}-mar-a2-w1-pw2", f"1/T^2 with {m} weights, w = 1", mar(2, 1), ["--tag-size", m], 2)
+    if group == "K2":  # around crit (critical-path weights): threshold, demotion factor, pw, alpha
+        cr = lambda pct, f: f"crit-{pct:g}-{f:g}"
+        for pct, f in ((0.5, 2), (5, 2), (10, 2), (2, 1.5), (2, 3), (2, 4), (2, 8)):
+            add(f"{cr(pct, f)}-mar-a2-w1-pw2", f"1/T^2, non-critical (slack > {pct:g}%) size x{f:g}, w = 1",
+                mar(2, 1), ["--tag-size", cr(pct, f)], 2)
+        for pw in (1, 3):
+            add(f"crit-mar-a2-w1-pw{pw}", "1/T^2 with crit weights, w = 1", mar(2, 1), ["--tag-size", "crit"], pw)
+        for a in (1, 3):
+            add(f"crit-mar-a{a}-w1-pw2", f"1/T^{a} with crit weights, w = 1", mar(a, 1), ["--tag-size", "crit"], 2)
+    if group == "K3":  # crit combined: with 1/(T R) as the base weight, and the others-term weight w
+        add("critgeo-mar-a2-w1-pw2", "1/(T R) with crit weights, w = 1", mar(2, 1), ["--tag-size", "critgeo"], 2)
+        for w in (0.5, 2):
+            add(f"crit-mar-a2-w{w:g}-pw2", f"1/T^2 with crit weights, w = {w:g}", mar(2, w), ["--tag-size", "crit"], 2)
+    if group == "C2":  # five-seed confirmation of the critical-path weights, with KV figures
+        pool_ = {j["name"]: j for g in ("P1", "P2", "K", "K2") for j in jobs_for(g)}
+        J += [pool_[k] for k in ("pc11", "size-mar-a2-w1-pw2", "crit-mar-a2-w1-pw2", "crit-2-3-mar-a2-w1-pw2",
+                                 "crit-mar-a3-w1-pw2")]
+    if group == "CTRL":  # the equal-weight control (must reproduce pc11 exactly)
+        J += [j for j in jobs_for("P1") if j["name"] == "ctrl-uniform"]
+    if group == "A1":  # family age (research/family-priority): projected-slowdown boost, least laxity
+        base = {"pc11", "crit-2-3-mar-a2-w1-pw2"}
+        pool_ = {j["name"]: j for g in ("P1", "K2") for j in jobs_for(g)}
+        J += [pool_[k] for k in sorted(base)]
+        fam = ["--tag-size", "crit-2-3+fam"]
+        add("crit23fam-mar-a2-w1-pw2", "control: crit-2-3 with family fields, no age option", mar(2, 1), fam, 2)
+        for r0, k in ((1.5, 1), (1.5, 2), (2.5, 1), (2.5, 2)):
+            add(f"crit23-age{r0:g}x{k:g}-mar-a2-w1-pw2", f"crit-2-3, boost max(1, rho/{r0:g})^{k:g}",
+                {**mar(2, 1), "ageRho0": r0, "ageExp": k}, fam, 2)
+        for st in (2, 3, 4):
+            add(f"crit23-lax{st:g}-mar-a2-w1-pw2", f"crit-2-3, least laxity to slowdown {st:g}",
+                {**mar(2, 1), "laxityTarget": st}, fam, 2)
+    if group == "A2":  # around least laxity: target, floor, and laxity combined with the age boost
+        fam = ["--tag-size", "crit-2-3+fam"]
+        for st in (2.5, 3.5):
+            add(f"crit23-lax{st:g}-mar-a2-w1-pw2", f"crit-2-3, least laxity to slowdown {st:g}",
+                {**mar(2, 1), "laxityTarget": st}, fam, 2)
+        for fl in (0.05, 0.2):
+            add(f"crit23-lax3f{fl:g}-mar-a2-w1-pw2", f"crit-2-3, least laxity to slowdown 3, floor {fl:g} T",
+                {**mar(2, 1), "laxityTarget": 3, "laxityFloor": fl}, fam, 2)
+        add("crit23-lax3-age2.5x1-mar-a2-w1-pw2", "crit-2-3, least laxity 3 and boost max(1, rho/2.5)",
+            {**mar(2, 1), "laxityTarget": 3, "ageRho0": 2.5, "ageExp": 1}, fam, 2)
+    if group == "C3":  # five-seed confirmation of the family-age options
+        pool_ = {j["name"]: j for g in ("A1",) for j in jobs_for(g)}
+        J += [pool_[k] for k in ("pc11", "crit-2-3-mar-a2-w1-pw2", "crit23-lax3-mar-a2-w1-pw2",
+                                 "crit23-lax2-mar-a2-w1-pw2", "crit23-age2.5x2-mar-a2-w1-pw2")]
+    if group == "C4":  # five-seed confirmation of the lower laxity floor
+        J += [j for j in jobs_for("A2") if j["name"] == "crit23-lax3f0.05-mar-a2-w1-pw2"]
+    if group in ("BEST", "V2"):  # reproduce_family.sh: the headline routers, and its quick check
+        pool_ = {j["name"]: j for g in ("P1", "P2", "K2", "A1") for j in jobs_for(g)}
+        names = (("pc11", "size-mar-a2-w1-pw2", "crit-2-3-mar-a2-w1-pw2", "crit23-lax3-mar-a2-w1-pw2")
+                 if group == "BEST" else ("pc11", "crit23-lax3-mar-a2-w1-pw2"))
+        J += [pool_[k] for k in names]
     if group == "V":  # reproduce_prefix.sh --check: the baseline and the best router, seed 43
         pool_ = {j["name"]: j for g in ("P1", "P2") for j in jobs_for(g)}
         J += [pool_["pc11"], pool_["size-mar-a2-w1-pw2"]]
@@ -107,6 +194,19 @@ def hit_rate(name, rate, seed):
     return f"{v:.3f}" if isinstance(v, (int, float)) else "n/a"
 
 
+def kv(name, rate, seed):
+    """BLIS_RESEARCH_KV lines of the run: max peak KV in use, cached blocks evicted, preemptions."""
+    import re
+    log = WORK / "runs" / f"{name}-r{rate}-s{seed}" / "run.log"
+    rows = re.findall(r"BLIS_RESEARCH_KV instance=\S+ total_blocks=(\d+) peak_used_blocks=(\d+) preemptions=(\d+) cached_evictions=(\d+)",
+                      log.read_text() if log.exists() else "")
+    if not rows:
+        return "kv n/a"
+    rows = [tuple(map(int, r)) for r in rows]
+    return (f"kv peak {max(p / t for t, p, _, _ in rows):.3f} (min {min(p / t for t, p, _, _ in rows):.3f})"
+            f" evicted {sum(r[3] for r in rows) / 1e6:.2f}M preempt {sum(r[2] for r in rows)}")
+
+
 def line(job, rate, seed):
     rows, base = rows_of_seed(job["name"], rate, seed), rows_of_seed("pc11", rate, seed)
     cls = classes(rows)
@@ -122,7 +222,8 @@ def line(job, rate, seed):
     by = " ".join(f"{c} {pc(statistics.fmean(kept(rows, cls, c)), statistics.fmean(kept(base, cls, c)))}" for c in ("S", "L"))
     return (f"{job['name']} seed {seed} | mean {statistics.fmean(m):.3f} vs pc11 {pc(statistics.fmean(m), statistics.fmean(b))}"
             f" | med {statistics.median(m):.3f} p99 {q(m):.3f} (p99 vs pc11 {pc(q(m), q(b))}) | {by} vs pc11"
-            f" | overlap S/L {ov} | hit rate {hit_rate(job['name'], rate, seed)} (pc11 {hit_rate('pc11', rate, seed)})")
+            f" | overlap S/L {ov} | hit rate {hit_rate(job['name'], rate, seed)} (pc11 {hit_rate('pc11', rate, seed)})"
+            f" | {kv(job['name'], rate, seed)}")
 
 
 def rows_of_seed(name, rate, seed):
@@ -174,7 +275,12 @@ def pool(rate):
               + " | per-seed mean " + " ".join(f"{100 * x:+.1f}" for x in per))
 
 
-def prepare(seeds):
+def tag_modes(groups):
+    """The --tag-size modes the groups' jobs use."""
+    return sorted({j["args"][j["args"].index("--tag-size") + 1] for g in groups for j in jobs_for(g) if "--tag-size" in j["args"]})
+
+
+def prepare(seeds, groups=()):
     """The tagged family files every group reads, built one at a time (parallel first builds race)."""
     sys.path.insert(0, str(HERE)); argv, sys.argv = sys.argv, sys.argv[:1]
     import experiment as e
@@ -185,7 +291,7 @@ def prepare(seeds):
     sized = (WORK / "request_times.json").exists()  # from isolated.py --prefix; the base files come first
     for s in seeds:
         e.families(WORK, s); e.families(WORK, s, opt=True)
-        for m in ("remaining", "geo", "t2r") if sized else ():
+        for m in sorted({"remaining", "geo", "t2r", "crit", "slack", *tag_modes(groups)}) if sized else ():
             e.families(WORK, s, size=m)
     print(f"family files for seeds {' '.join(map(str, seeds))} in {WORK}"
           + ("" if sized else " (no request_times.json yet: per-request size files skipped)"))
@@ -194,7 +300,8 @@ def prepare(seeds):
 def main():
     args = sys.argv[1:]
     if args[:1] == ["prepare"]:
-        return prepare([int(a) for a in args[1:]] or SEEDS)
+        seeds = [int(a) for a in args[1:] if a.isdigit()]
+        return prepare(seeds or SEEDS, [a for a in args[1:] if not a.isdigit()])
     if "--rate" not in args:
         sys.exit(__doc__)
     i = args.index("--rate"); rate = args[i + 1]; args = args[:i] + args[i + 2:]

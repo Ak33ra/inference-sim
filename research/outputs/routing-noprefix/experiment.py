@@ -45,7 +45,10 @@ MAX_SEQS = None  # --max-num-seqs: per-replica concurrency cap (None = the templ
 # isolated latencies of research/outputs/optrouting/data-prefix/, and pc-prefix1-active1 as the
 # baseline router (calibration and comparisons) in place of JSQ.
 PREFIX = [False]
-DATA_PREFIX = REPO / "research/outputs/optrouting/data-prefix"
+# $ROUTING_PREFIX_DATA selects another prefix dataset laid out like data-prefix/ (traces/<dataset>.jsonl.zst,
+# root_e2e.csv, oolong/root_e2e.csv), e.g. data-prefix-nosys/ (no system prompt); a work dir records it.
+DEFAULT_DATA_PREFIX = REPO / "research/outputs/optrouting/data-prefix"
+DATA_PREFIX = pathlib.Path(os.environ.get("ROUTING_PREFIX_DATA", DEFAULT_DATA_PREFIX)).resolve()
 BASE = {"name": "jsq", "config": JSQ}
 
 
@@ -87,6 +90,8 @@ def load_families(work, datasets):
     """WORK/families.jsonl: every family of the chosen optrouting datasets, with their optima in OPT."""
     setup = work / "setup.json"  # a work dir holds runs of one setup only
     want = {"prefix": PREFIX[0]}
+    if PREFIX[0] and DATA_PREFIX != DEFAULT_DATA_PREFIX.resolve():
+        want["prefix_data"] = str(DATA_PREFIX)
     if setup.exists():
         assert json.loads(setup.read_text()) == want, f"{work} was set up as {setup.read_text()}; use another --work"
     else:
@@ -141,29 +146,99 @@ TIER_LABELS = {**{f"instance_{i}": {"research.blis/tier": "p1"} for i in (0, 1)}
 TIER_ALLOWED = {"P1": None, "P2": {"p12", None}, "P3": {None}}  # tier label values each class may use
 
 
-SIZE_MODES = ("remaining", "geo", "req", "tr2", "t2r")
+SIZE_MODES = ("remaining", "geo", "req", "tr2", "t2r", "crit", "slack", "critgeo")
+
+
+def size_mode(v):
+    """A SIZE_MODES name, or crit-<pct>-<factor>: size T if slack <= pct% of the family's isolated
+    makespan, else factor * T (crit = crit-2-2). A "+fam" suffix appends the family fields the
+    size-weight scorer's family-age options read: "size;f=<family index>;r=<remaining s>;t=<T s>"."""
+    base = v.removesuffix("+fam")
+    if base != v:
+        size_mode(base)
+        return v
+    if v in SIZE_MODES:
+        return v
+    parts = v.split("-")
+    try:
+        ok = len(parts) == 3 and parts[0] == "crit" and float(parts[1]) >= 0 and float(parts[2]) > 0
+    except ValueError:
+        ok = False
+    if not ok:
+        raise argparse.ArgumentTypeError(f"{v!r}: want one of {', '.join(SIZE_MODES)} or crit-<pct>-<factor>")
+    return v
+
+
+def request_slack(work, times):
+    """(family, req_id) -> slack in isolated seconds: how long the request can finish late without
+    delaying its family, by the critical-path method on the parent_ids DAG with the isolated
+    durations. A child's own delay after its last parent finishes (think time) is kept fixed."""
+    parents = {}
+    def walk(fam, calls):
+        for c in calls:
+            if "req_id" in c:
+                parents[(fam, c["req_id"])] = c.get("parent_ids") or []
+            walk(fam, c.get("requests") or [])
+    for line in (work / "families.jsonl").read_text().splitlines():
+        f = json.loads(line); walk(f["id"], f["requests"])
+    out = {}
+    for fam, v in times.items():
+        req = {int(k): (st, d) for k, (st, d) in v["req"].items()}
+        end = {r: st + d for r, (st, d) in req.items()}
+        kids = {r: [] for r in req}
+        gap = {}
+        for r in req:
+            ps = parents[(fam, r)]
+            for p_ in ps:
+                kids[p_].append(r)
+            gap[r] = max(0.0, req[r][0] - max((end[p_] for p_ in ps), default=req[r][0]))
+        latest_finish = {}
+        for r in sorted(req, key=lambda r: (-req[r][0], -r)):  # children start after their parents
+            latest_finish[r] = min((latest_finish[c] - req[c][1] - gap[c] for c in kids[r]), default=v["M"])
+        out.update({(fam, r): max(0.0, latest_finish[r] - end[r]) for r in req})
+    return out
 
 
 def request_sizes(work, mode):
     """Per-request size in seconds (research, Preliminary 5), from WORK/request_times.json
     (isolated.py): remaining = the family's isolated time left when the request is issued, scaled
     to its optimum T; geo = sqrt(T * remaining); req = the request's own isolated duration;
-    tr2 = (T * remaining^2)^(1/3) and t2r = (T^2 * remaining)^(1/3) (with alpha 3: q = 1/(T R^2), 1/(T^2 R))."""
+    tr2 = (T * remaining^2)^(1/3) and t2r = (T^2 * remaining)^(1/3) (with alpha 3: q = 1/(T R^2), 1/(T^2 R));
+    crit = T on the family's critical path (slack <= 2% of its makespan), else 2T; slack = T + the
+    request's slack (request_slack), both scaled to T."""
     times = json.loads((work / "request_times.json").read_text())
+    crit = (2.0, 2.0) if mode in ("crit", "critgeo") else tuple(map(float, mode.split("-")[1:])) if mode.startswith("crit-") else None
+    slack = request_slack(work, times) if crit or mode == "slack" else {}
     out = {}
     for fam, v in times.items():
         k = v["T"] / v["M"]
         for rid, (start, dur) in v["req"].items():
             rem = max(v["M"] - start, dur, 0.01) * k
+            if crit or mode == "slack":
+                sl = slack[(fam, int(rid))]
+                base = math.sqrt(v["T"] * rem) if mode == "critgeo" else v["T"]  # critgeo: crit on sqrt(T R)
+                out[(fam, int(rid))] = ((base if sl <= crit[0] / 100 * v["M"] else crit[1] * base) if crit
+                                        else v["T"] + sl * k)
+                continue
             out[(fam, int(rid))] = {"remaining": rem, "geo": math.sqrt(v["T"] * rem), "req": max(dur, 0.01),
                                     "tr2": (v["T"] * rem * rem) ** (1 / 3), "t2r": (v["T"] * v["T"] * rem) ** (1 / 3)}[mode]
     return out
 
 
+def family_tags(work, mode):
+    """mode + "+fam": the objective string with the family fields (see size_mode)."""
+    base = mode.removesuffix("+fam")
+    sizes, rem = request_sizes(work, base), request_sizes(work, "remaining")
+    times = json.loads((work / "request_times.json").read_text())
+    index = {json.loads(l)["id"]: i for i, l in enumerate((work / "families.jsonl").read_text().splitlines())}
+    return {k: f"{v:.4f};f={index[k[0]]};r={rem[k]:.4f};t={times[k[0]]['T']:.4f}" for k, v in sizes.items()}
+
+
 def tag_calls(calls, fam, sizes):
     for c in calls:
         if "req_id" in c:
-            c["slo_class"] = f"{sizes[(fam, c['req_id'])]:.4f}"
+            v = sizes[(fam, c["req_id"])]
+            c["slo_class"] = v if isinstance(v, str) else f"{v:.4f}"
         tag_calls(c.get("requests") or [], fam, sizes)
 
 
@@ -181,14 +256,14 @@ def families(work, seed, short=None, classes=None, opt=False, size=None):
         path = work / f"families-s{seed}-opt.jsonl"
         classes = {k: f"{OPT[k]:.4f}" for k in OPT}
     if size is not None:  # research: per-request sizes, each family's optimum as the fallback
-        assert size in SIZE_MODES, size
+        size_mode(size)
         path = work / f"families-s{seed}-size-{size}.jsonl"
         classes = {k: f"{OPT[k]:.4f}" for k in OPT}
     if not path.exists():  # called once per seed from main(), before any parallel run
         lines = (work / "families.jsonl").read_text().splitlines()
         random.Random(seed).shuffle(lines)
         if size is not None:
-            sizes = request_sizes(work, size)
+            sizes = family_tags(work, size) if size.endswith("+fam") else request_sizes(work, size)
             fams = [json.loads(l) for l in lines]
             for f in fams:
                 tag_calls(f["requests"], f["id"], sizes)
@@ -457,7 +532,7 @@ def main():
     r.add_argument("--tag-classes", action="store_true", help="send each family's class as its objective")
     r.add_argument("--tag-opt", action="store_true",
                    help="send each family's optimal isolated latency (s) as its objective")
-    r.add_argument("--tag-size", choices=SIZE_MODES,
+    r.add_argument("--tag-size", type=size_mode,
                    help="send each request's size (s) as its objective: remaining, geo or req (needs isolated.py)")
     r.add_argument("--reserve", type=int, default=0, help="label instance_0..N-1 reserved")
     r.add_argument("--tiers", type=lambda v: tuple(float(x) for x in v.split(",")),
@@ -468,6 +543,7 @@ def main():
     if bad or len(set(args.datasets)) != len(args.datasets): p.error(f"bad --datasets {args.datasets}")
     if args.prefix:
         PREFIX[0] = True
+        os.environ["BLIS_RESEARCH_KV_REPORT"] = "1"  # per-replica KV line in run.log; stdout unchanged
         BASE.update(name="pc11", config=REPO / "research/configs/routers/pc-prefix1-active1.yaml")
     tag = "" if args.datasets == ["commit0"] else "-" + "-".join(args.datasets)
     tag = tag + ("-prefix" if args.prefix else "")

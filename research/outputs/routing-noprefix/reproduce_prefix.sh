@@ -61,7 +61,7 @@ if [[ -n $check ]]; then
   python3 -I psweep.py --rate "$rate" --seeds 43 V >> "$root/reproduce.log" 2>&1
   ref=$here/../routing-prefix/results/results.txt bad=0
   for n in pc11 size-mar-a2-w1-pw2; do
-    got=$(grep "^$n seed 43 |" "$root/results.txt" | tail -1)
+    got=$(grep "^$n seed 43 |" "$root/results.txt" | tail -1 | sed 's/ | kv .*//')  # the checkpoint lines predate the KV field
     if grep -qxF "$got" "$ref"; then log "match: $got"; else log "MISMATCH: $got"; bad=1; fi
   done
   [[ $bad == 0 ]] && log "CHECK PASSED" || { log "CHECK FAILED (reference: $ref)"; exit 1; }

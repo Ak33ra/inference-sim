@@ -44,7 +44,7 @@
  	"prefill-filter":                   true,
 --- /dev/null
 +++ b/pkg/epp/framework/plugins/scheduling/research/softreserve/softreserve.go
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,626 @@
 +/*
 +Copyright 2026 The llm-d Authors.
 +
@@ -69,7 +69,9 @@
 +//   - research-class-penalty-scorer: scores endpoints by n + w*s, where n is the in-flight request
 +//     count and s the in-flight count of short-class requests (tracked from the objective header).
 +//
-+// Neither reads a clock, draws randomness or runs background work.
++// None draws randomness or runs background work. Only research-size-weight-scorer's family-age
++// options read a clock, the runtime's (hosting.Now: simulated time under BLIS); they refuse to run
++// on a real clock.
 +package softreserve
 +
 +import (
@@ -80,7 +82,9 @@
 +	"strconv"
 +	"strings"
 +	"sync"
++	"time"
 +
++	"github.com/llm-d/llm-d-router/pkg/common/hosting"
 +	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 +	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
 +	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requestcontrol"
@@ -351,6 +355,26 @@
 +//	others:   v = sum over in-flight j of q_j                        (marginal without x's own term)
 +//
 +// With classWeights {S: 2, L: 1}, relative mode is research-class-penalty-scorer (S: v = n; L: v = n + w*s).
++//
++// load "tokens" (marginal mode only) sizes requests by their prompt tokens k (a request's resident KV
++// while it runs), since a step's time grows with the KV tokens in the batch, not the request count:
++//
++//	v = q_x * K + w * k_x * sum_j q_j,   K = sum over in-flight j of k_j
++//
++// missCost c > 0 adds the prefill of x's uncached prompt tokens u on the endpoint (from the
++// inflight-load-producer's UncachedRequestTokens), which delays x and every in-flight j there:
++//
++//	v += c * u * (q_x + w * sum_j q_j)
++//
++// Family age (research, family prioritization). The objective may carry fields after the size,
++// "size;f=<family>;r=<remaining s>;t=<T s>": the family key, the family's remaining isolated
++// time when x is issued, and its isolated makespan. The scorer records a family's arrival a as
++// the first time it scores one of its requests, and with now = hosting.Now:
++//
++//	ageRho0 > 0:      q_x *= max(1, rho / ageRho0)^ageExp,  rho = (now - a + r) / t (projected slowdown)
++//	laxityTarget > 0: q_x *= t / max(laxityFloor * t, a + laxityTarget * t - now - r) (least laxity)
++//
++// A family-age option with an objective lacking f, r or t, or on a real clock, panics.
 +const SizeWeightType = "research-size-weight-scorer"
 +
 +type sizeParams struct {
@@ -361,11 +385,18 @@
 +	RefSeconds               float64            `json:"refSeconds,omitempty"`
 +	HeaderName               string             `json:"headerName,omitempty"`
 +	InFlightLoadProducerName string             `json:"inFlightLoadProducerName,omitempty"`
++	Load                     string             `json:"load,omitempty"`
++	MissCost                 float64            `json:"missCost,omitempty"`
++	AgeRho0                  float64            `json:"ageRho0,omitempty"`
++	AgeExp                   float64            `json:"ageExp,omitempty"`
++	LaxityTarget             float64            `json:"laxityTarget,omitempty"`
++	LaxityFloor              float64            `json:"laxityFloor,omitempty"`
 +}
 +
 +type sizeEntry struct {
 +	req string
 +	q   float64
++	k   float64 // prompt tokens
 +}
 +
 +// SizeWeight is the size-weight scorer. In-flight entries are kept in arrival order per endpoint so
@@ -374,10 +405,12 @@
 +	typedName plugin.TypedName
 +	p         sizeParams
 +	key       plugin.DataKey
++	uncKey    plugin.DataKey
 +
-+	mu     sync.Mutex
-+	onEP   map[string][]sizeEntry // endpoint ID -> in-flight entries
-+	placed map[string][]string    // request ID -> endpoints it was counted on
++	mu      sync.Mutex
++	onEP    map[string][]sizeEntry // endpoint ID -> in-flight entries
++	placed  map[string][]string    // request ID -> endpoints it was counted on
++	arrived map[string]time.Time   // family key -> first time one of its requests was scored
 +}
 +
 +var (
@@ -405,6 +438,30 @@
 +	if len(p.ClassWeights) == 0 && (p.Alpha <= 0 || p.RefSeconds <= 0) {
 +		return nil, fmt.Errorf("'%s': give classWeights, or alpha > 0 and refSeconds > 0", SizeWeightType)
 +	}
++	if p.Load == "" {
++		p.Load = "requests"
++	}
++	if p.Load != "requests" && p.Load != "tokens" {
++		return nil, fmt.Errorf("'%s': load must be requests or tokens, got %q", SizeWeightType, p.Load)
++	}
++	if p.Load == "tokens" && p.Mode != "marginal" {
++		return nil, fmt.Errorf("'%s': load tokens needs mode marginal", SizeWeightType)
++	}
++	if p.AgeRho0 < 0 || p.AgeExp < 0 || p.LaxityTarget < 0 || p.LaxityFloor < 0 {
++		return nil, fmt.Errorf("'%s': ageRho0, ageExp, laxityTarget and laxityFloor must be >= 0", SizeWeightType)
++	}
++	if p.AgeExp == 0 {
++		p.AgeExp = 1
++	}
++	if p.LaxityFloor == 0 {
++		p.LaxityFloor = 0.1
++	}
++	if p.LaxityTarget > 0 && p.LaxityTarget <= 1 {
++		return nil, fmt.Errorf("'%s': laxityTarget is a target slowdown and must be > 1", SizeWeightType)
++	}
++	if p.MissCost < 0 {
++		return nil, fmt.Errorf("'%s': missCost must be >= 0", SizeWeightType)
++	}
 +	for c, q := range p.ClassWeights {
 +		if q < 0 {
 +			return nil, fmt.Errorf("'%s': classWeights[%s] must be >= 0", SizeWeightType, c)
@@ -417,8 +474,10 @@
 +		typedName: plugin.TypedName{Type: SizeWeightType, Name: name},
 +		p:         p,
 +		key:       attrconcurrency.InFlightLoadDataKey.WithNonEmptyProducerName(p.InFlightLoadProducerName),
++		uncKey:    attrconcurrency.UncachedRequestTokensDataKey.WithNonEmptyProducerName(p.InFlightLoadProducerName),
 +		onEP:      map[string][]sizeEntry{},
 +		placed:    map[string][]string{},
++		arrived:   map[string]time.Time{},
 +	}, nil
 +}
 +
@@ -427,7 +486,30 @@
 +func (s *SizeWeight) Category() scheduling.ScorerCategory { return scheduling.Distribution }
 +
 +func (s *SizeWeight) Consumes() plugin.DataDependencies {
-+	return plugin.DataDependencies{Required: map[plugin.DataKey]any{s.key: attrconcurrency.InFlightLoad{}}}
++	d := plugin.DataDependencies{Required: map[plugin.DataKey]any{s.key: attrconcurrency.InFlightLoad{}}}
++	if s.p.MissCost > 0 {
++		d.Required[s.uncKey] = attrconcurrency.UncachedRequestTokens{}
++	}
++	return d
++}
++
++// promptTokens is the request's tokenized prompt length (0 when the request is not tokenized).
++func promptTokens(r *scheduling.InferenceRequest) float64 {
++	if r == nil || r.Body == nil || r.Body.TokenizedRequest == nil {
++		return 0
++	}
++	return float64(r.Body.TokenizedRequest.TokenCount())
++}
++
++// uncached is x's uncached prompt tokens on ep. With missCost on, a missing value means the
++// producer is not wired: a misconfigured experiment, so it panics rather than score it as a hit.
++func (s *SizeWeight) uncached(ep scheduling.Endpoint) float64 {
++	val, ok := ep.Get(s.uncKey)
++	u, ok2 := val.(*attrconcurrency.UncachedRequestTokens)
++	if !ok || !ok2 || u == nil {
++		panic(fmt.Sprintf("%s: missCost is set but endpoint %s has no UncachedRequestTokens", SizeWeightType, ep.GetMetadata().ID))
++	}
++	return float64(u.Tokens)
 +}
 +
 +// weightOf is the request's q. An objective that is neither a class nor a positive number of
@@ -435,8 +517,10 @@
 +func (s *SizeWeight) weightOf(r *scheduling.InferenceRequest) float64 {
 +	h := ""
 +	if r != nil {
-+		h = strings.TrimSpace(r.Headers[s.p.HeaderName])
++		h = r.Headers[s.p.HeaderName]
 +	}
++	h, _, _ = strings.Cut(h, ";")
++	h = strings.TrimSpace(h)
 +	if q, ok := s.p.ClassWeights[h]; ok {
 +		return q
 +	}
@@ -447,29 +531,91 @@
 +	return math.Pow(s.p.RefSeconds/v, s.p.Alpha)
 +}
 +
++func (s *SizeWeight) ageOn() bool { return s.p.AgeRho0 > 0 || s.p.LaxityTarget > 0 }
++
++// famFields parses the family fields of x's objective (see SizeWeightType).
++func (s *SizeWeight) famFields(r *scheduling.InferenceRequest) (fam string, rem, t float64) {
++	h := ""
++	if r != nil {
++		h = r.Headers[s.p.HeaderName]
++	}
++	_, rest, _ := strings.Cut(h, ";")
++	got := map[string]string{}
++	for _, kv := range strings.Split(rest, ";") {
++		if k, v, ok := strings.Cut(strings.TrimSpace(kv), "="); ok {
++			got[k] = v
++		}
++	}
++	rem, err1 := strconv.ParseFloat(got["r"], 64)
++	t, err2 := strconv.ParseFloat(got["t"], 64)
++	if got["f"] == "" || err1 != nil || err2 != nil || t <= 0 || rem < 0 {
++		panic(fmt.Sprintf("%s: family-age options need objective fields f, r, t; got %q", SizeWeightType, h))
++	}
++	return got["f"], rem, t
++}
++
++// ageFactor is x's family-age multiplier at now; it records the family's arrival on first sight.
++// Callers hold s.mu.
++func (s *SizeWeight) ageFactor(ctx context.Context, r *scheduling.InferenceRequest) float64 {
++	if !s.ageOn() {
++		return 1
++	}
++	rt := hosting.From(ctx)
++	if !rt.Hosted() {
++		panic(fmt.Sprintf("%s: family-age options need the hosted (simulated) clock", SizeWeightType))
++	}
++	now := rt.Now()
++	fam, rem, t := s.famFields(r)
++	a, ok := s.arrived[fam]
++	if !ok {
++		a = now
++		s.arrived[fam] = a
++	}
++	age := now.Sub(a).Seconds()
++	f := 1.0
++	if s.p.AgeRho0 > 0 {
++		f *= math.Pow(math.Max(1, (age+rem)/t/s.p.AgeRho0), s.p.AgeExp)
++	}
++	if s.p.LaxityTarget > 0 {
++		f *= t / math.Max(s.p.LaxityFloor*t, s.p.LaxityTarget*t-age-rem)
++	}
++	return f
++}
++
 +// Score maps v to (vmax - v) / vmax in [0, 1], so the max-score picker takes the lowest v.
-+func (s *SizeWeight) Score(_ context.Context, r *scheduling.InferenceRequest, endpoints []scheduling.Endpoint) map[scheduling.Endpoint]float64 {
-+	qx := s.weightOf(r)
++func (s *SizeWeight) Score(ctx context.Context, r *scheduling.InferenceRequest, endpoints []scheduling.Endpoint) map[scheduling.Endpoint]float64 {
++	qx, kx := s.weightOf(r), promptTokens(r)
++	if s.p.Load == "tokens" && kx == 0 {
++		panic(fmt.Sprintf("%s: load tokens needs a tokenized prompt (configure token-producer)", SizeWeightType))
++	}
 +	s.mu.Lock()
 +	defer s.mu.Unlock()
++	qx *= s.ageFactor(ctx, r)
 +	v := make(map[scheduling.Endpoint]float64, len(endpoints))
 +	vmax := 0.0
 +	for _, ep := range endpoints {
 +		n := float64(requests(ep, s.key))
-+		sum := 0.0
++		sum, toks := 0.0, 0.0
 +		for _, e := range s.onEP[ep.GetMetadata().ID.String()] {
 +			if s.p.Mode == "relative" {
 +				sum += math.Max(0, e.q-qx)
 +			} else {
 +				sum += e.q
 +			}
++			toks += e.k
 +		}
 +		x := n + s.p.Weight*sum
 +		switch s.p.Mode {
 +		case "marginal":
 +			x = qx*n + s.p.Weight*sum
++			if s.p.Load == "tokens" {
++				x = qx*toks + s.p.Weight*kx*sum
++			}
 +		case "others":
 +			x = sum
++		}
++		if s.p.MissCost > 0 {
++			x += s.p.MissCost * s.uncached(ep) * (qx + s.p.Weight*sum)
 +		}
 +		v[ep] = x
 +		if x > vmax {
@@ -488,19 +634,20 @@
 +}
 +
 +// PreRequest records the request's q on the endpoint it was sent to.
-+func (s *SizeWeight) PreRequest(_ context.Context, r *scheduling.InferenceRequest, result *scheduling.SchedulingResult) error {
++func (s *SizeWeight) PreRequest(ctx context.Context, r *scheduling.InferenceRequest, result *scheduling.SchedulingResult) error {
 +	if r == nil || result == nil || r.RequestID == "" {
 +		return nil
 +	}
-+	q := s.weightOf(r)
++	q, k := s.weightOf(r), promptTokens(r)
 +	s.mu.Lock()
 +	defer s.mu.Unlock()
++	q *= s.ageFactor(ctx, r) // x's weight as it was scored, frozen while it runs
 +	for _, pr := range result.ProfileResults {
 +		if pr == nil || len(pr.TargetEndpoints) == 0 || pr.TargetEndpoints[0] == nil {
 +			continue
 +		}
 +		eid := pr.TargetEndpoints[0].GetMetadata().ID.String()
-+		s.onEP[eid] = append(s.onEP[eid], sizeEntry{req: r.RequestID, q: q})
++		s.onEP[eid] = append(s.onEP[eid], sizeEntry{req: r.RequestID, q: q, k: k})
 +		s.placed[r.RequestID] = append(s.placed[r.RequestID], eid)
 +	}
 +	return nil
@@ -526,7 +673,7 @@
 +}
 --- /dev/null
 +++ b/pkg/epp/framework/plugins/scheduling/research/softreserve/softreserve_test.go
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,362 @@
 +package softreserve
 +
 +import (
@@ -536,12 +683,15 @@
 +	"math"
 +	"strings"
 +	"testing"
++	"time"
 +
 +	k8stypes "k8s.io/apimachinery/pkg/types"
 +
++	"github.com/llm-d/llm-d-router/pkg/common/hosting"
 +	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/datalayer"
 +	fwkplugin "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/plugin"
 +	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requestcontrol"
++	fwkrh "github.com/llm-d/llm-d-router/pkg/epp/framework/interface/requesthandling"
 +	"github.com/llm-d/llm-d-router/pkg/epp/framework/interface/scheduling"
 +	attrconcurrency "github.com/llm-d/llm-d-router/pkg/epp/framework/plugins/datalayer/attribute/concurrency"
 +)
@@ -741,4 +891,148 @@
 +			t.Errorf("%s: want error", bad)
 +		}
 +	}
++}
++
++func tokReq(id, obj string, tokens int) *scheduling.InferenceRequest {
++	r := objReq(id, obj)
++	r.Body = &fwkrh.InferenceRequestBody{TokenizedRequest: fwkrh.NewTokenizedRequest([][]uint32{make([]uint32, tokens)})}
++	return r
++}
++
++// load tokens: in-flight requests count by their prompt tokens, so one long-context request
++// outweighs several short ones; missCost charges x's uncached tokens on each endpoint.
++func TestSizeWeightTokensAndMissCost(t *testing.T) {
++	ctx := context.Background()
++	// q = 100/size (alpha 1). a holds one 400 s request of 60k tokens, b three 400 s requests of 1k.
++	tok := sizeScorer(t, `{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100,"load":"tokens"}`)
++	req := sizeScorer(t, `{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100}`)
++	a, b := mk("a", false, 1), mk("b", false, 3)
++	for _, sc := range []*SizeWeight{tok, req} {
++		_ = sc.PreRequest(ctx, tokReq("big", "400", 60000), sendTo(a))
++		for i := 0; i < 3; i++ {
++			_ = sc.PreRequest(ctx, tokReq(fmt.Sprintf("s%d", i), "400", 1000), sendTo(b))
++		}
++	}
++	// x = 400 s, 1k tokens (q 0.25). tokens: a = 0.25*60k + 1k*0.25 = 15.25k, b = 0.25*3k + 1k*0.75 = 1.5k -> b.
++	// requests: a = 0.25*1 + 0.25 = 0.5, b = 0.25*3 + 0.75 = 1.5 -> a.
++	x := tokReq("x", "400", 1000)
++	if got := tok.Score(ctx, x, []scheduling.Endpoint{a, b}); !(got[b] > got[a]) {
++		t.Fatalf("tokens: x should avoid the 60k-token endpoint, got %v", got)
++	}
++	if got := req.Score(ctx, x, []scheduling.Endpoint{a, b}); !(got[a] > got[b]) {
++		t.Fatalf("requests: x should take the endpoint with fewer requests, got %v", got)
++	}
++	// missCost: equal load, but x misses 20k tokens on a and none on b.
++	mc := sizeScorer(t, `{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100,"missCost":0.001}`)
++	c, d := mk("c", false, 2), mk("d", false, 2)
++	c.Put(attrconcurrency.UncachedRequestTokensDataKey, &attrconcurrency.UncachedRequestTokens{Tokens: 20000})
++	d.Put(attrconcurrency.UncachedRequestTokensDataKey, &attrconcurrency.UncachedRequestTokens{Tokens: 0})
++	if got := mc.Score(ctx, tokReq("y", "100", 20000), []scheduling.Endpoint{c, d}); !(got[d] > got[c]) {
++		t.Fatalf("missCost: y should go where its prefix is cached, got %v", got)
++	}
++	if _, ok := mc.Consumes().Required[attrconcurrency.UncachedRequestTokensDataKey]; !ok {
++		t.Fatal("missCost must require the uncached-token data")
++	}
++	for _, bad := range []string{`{"weight":1,"mode":"relative","alpha":1,"refSeconds":1,"load":"tokens"}`,
++		`{"weight":1,"mode":"marginal","alpha":1,"refSeconds":1,"load":"kv"}`,
++		`{"weight":1,"mode":"marginal","alpha":1,"refSeconds":1,"missCost":-1}`} {
++		if _, err := SizeWeightFactory("w", json.NewDecoder(strings.NewReader(bad)), nil); err == nil {
++			t.Errorf("%s: want error", bad)
++		}
++	}
++	defer func() {
++		if recover() == nil {
++			t.Error("tokens mode with an untokenized request must panic")
++		}
++	}()
++	tok.Score(ctx, objReq("z", "100"), []scheduling.Endpoint{a, b})
++}
++
++// simClock is a hosted runtime whose clock the test sets.
++type simClock struct {
++	hosting.Runtime
++	now time.Time
++}
++
++func (c *simClock) Now() time.Time { return c.now }
++func (c *simClock) Hosted() bool   { return true }
++
++// Family age: a family's weight grows with its projected slowdown (ageRho0) or as its laxity
++// against a target slowdown shrinks (laxityTarget). Endpoint a holds 5 requests and no tracked
++// weight; b holds 1 request plus three tracked q 1 entries (factor 1 when placed), so v_a = 5 q_x, v_b = q_x + 3:
++// x goes to a when q_x < 0.75 and to b when q_x > 0.75.
++func TestSizeWeightFamilyAge(t *testing.T) {
++	clk := &simClock{Runtime: hosting.Real, now: time.Unix(1000, 0)}
++	ctx := hosting.Into(context.Background(), clk)
++	// resident: an objective whose family-age factor is 1 under the option tested.
++	setup := func(params, resident string) (*SizeWeight, []scheduling.Endpoint) {
++		sw := sizeScorer(t, params)
++		a, b := mk("a", false, 5), mk("b", false, 1)
++		for i := 0; i < 3; i++ {
++			_ = sw.PreRequest(ctx, objReq(fmt.Sprintf("z%d", i), resident), sendTo(b))
++		}
++		return sw, []scheduling.Endpoint{a, b}
++	}
++	pick := func(sw *SizeWeight, eps []scheduling.Endpoint, obj string) string {
++		got := sw.Score(ctx, objReq("x", obj), eps)
++		if got[eps[0]] == got[eps[1]] {
++			t.Fatalf("%s: tie %v", obj, got)
++		}
++		if got[eps[0]] > got[eps[1]] {
++			return "a"
++		}
++		return "b"
++	}
++	// ageRho0 1: q = 100/200 = 0.5. On arrival rho = (0 + 200)/200 = 1: factor 1, q 0.5 -> a.
++	// 300 s later with r 100: rho = (300 + 100)/200 = 2: factor 2, q 1 -> b.
++	age, eps := setup(`{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100,"ageRho0":1}`, "100;f=Z;r=0;t=100")
++	clk.now = time.Unix(1000, 0)
++	if got := pick(age, eps, "200;f=F;r=200;t=200"); got != "a" {
++		t.Fatalf("age: a fresh family should keep its weight and go to a, got %s", got)
++	}
++	clk.now = time.Unix(1300, 0)
++	if got := pick(age, eps, "200;f=F;r=100;t=200"); got != "b" {
++		t.Fatalf("age: a family at projected slowdown 2 should be boosted to b, got %s", got)
++	}
++	if got := pick(age, eps, "200;f=G;r=200;t=200"); got != "a" {
++		t.Fatalf("age: a family first seen now is fresh, got %s", got)
++	}
++	// laxityTarget 3: q = 1 (size 100). On arrival laxity = 3*100 - 0 - 100 = 200: factor 0.5 -> a.
++	// 195 s later with r 100: laxity 5, below the floor 0.1 * 100 = 10: factor 10 (not 20) -> b.
++	lax, eps2 := setup(`{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100,"laxityTarget":3}`, "100;f=Z;r=200;t=100")
++	clk.now = time.Unix(2000, 0)
++	if got := pick(lax, eps2, "100;f=L;r=100;t=100"); got != "a" {
++		t.Fatalf("laxity: a family with laxity 2T should be discounted to a, got %s", got)
++	}
++	clk.now = time.Unix(2195, 0)
++	if got := pick(lax, eps2, "100;f=L;r=100;t=100"); got != "b" {
++		t.Fatalf("laxity: a family at its deadline should be boosted to b, got %s", got)
++	}
++	// The boost is frozen into the in-flight entry at PreRequest.
++	_ = lax.PreRequest(ctx, objReq("y", "100;f=L;r=100;t=100"), sendTo(eps2[1]))
++	if e := lax.onEP["d/b"][len(lax.onEP["d/b"])-1]; math.Abs(e.q-10) > 1e-9 {
++		t.Fatalf("laxity: the recorded weight should be 10, got %v", e.q)
++	}
++	for _, bad := range []string{`{"weight":1,"mode":"marginal","alpha":1,"refSeconds":1,"laxityTarget":1}`,
++		`{"weight":1,"mode":"marginal","alpha":1,"refSeconds":1,"ageRho0":-1}`} {
++		if _, err := SizeWeightFactory("w", json.NewDecoder(strings.NewReader(bad)), nil); err == nil {
++			t.Errorf("%s: want error", bad)
++		}
++	}
++	mustPanic := func(what string, fn func()) {
++		defer func() {
++			if recover() == nil {
++				t.Errorf("%s must panic", what)
++			}
++		}()
++		fn()
++	}
++	mustPanic("a real clock", func() { age.Score(context.Background(), objReq("x", "200;f=F;r=1;t=200"), eps) })
++	mustPanic("missing family fields", func() { age.Score(ctx, objReq("x", "200"), eps) })
++	// Without family-age options the extra fields are ignored and the clock is never read.
++	plain := sizeScorer(t, `{"weight":1,"mode":"marginal","alpha":1,"refSeconds":100}`)
++	if q := plain.weightOf(objReq("x", "200;f=F;r=1;t=200")); q != 0.5 {
++		t.Fatalf("plain: q should come from the size field, got %v", q)
++	}
++	_ = plain.Score(context.Background(), objReq("x", "200;f=F;r=1;t=200"), eps)
 +}

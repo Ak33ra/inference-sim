@@ -158,7 +158,7 @@ Analyzes completed runs (distinct from the real-time flow-control detector). Pac
 ## Research Experiments
 
 - Loaded routing comparison against JSQ (commit0, 8 × B200, prefix caching off, Poisson load calibrated to a 2× JSQ mean root slowdown): setup and harness in `ROUTING_EXPERIMENT_NOPREFIX.md`.
-- The same with prefix caching on (lengthened traces, `pc-prefix1-active1` baseline, size-weighted routing): `ROUTING_EXPERIMENT_PREFIX.md`, reproduced by `research/outputs/routing-noprefix/reproduce_prefix.sh`.
+- The same with prefix caching on (lengthened traces, `pc-prefix1-active1` baseline, size-weighted routing, critical-path and family-age weights): `ROUTING_EXPERIMENT_PREFIX.md`; the headline is reproduced by `research/outputs/routing-noprefix/reproduce_family.sh`.
 
 ## File Organization
 
