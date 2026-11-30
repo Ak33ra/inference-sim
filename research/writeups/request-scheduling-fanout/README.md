@@ -10,6 +10,8 @@ With prefix caching enabled, the replica can prioritize the prompt with the fewe
 
 A CAAS adaptation gives inference priority to branches with more completed turns. The comparison measures both family completion and the time to finish the entire batch. [Chain-advancing inference scheduling](caas.md)
 
+The branch oracle uses future prompt and decode lengths to advance the longest remaining path to a join. Four matched arms isolate the effects of local priority and reserving two replicas. [Clairvoyant branch priority](branch-gap.md)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
