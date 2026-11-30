@@ -5,6 +5,7 @@
 #
 #   reproduce_family.sh [--root DIR] [--calibrate]
 #   reproduce_family.sh --check [--root DIR]
+#   reproduce_family.sh --factorial [--root DIR]
 #
 #   --root DIR    where runs and results go (default research/outputs/routing-prefix-repro,
 #                 gitignored). Rerunning in the same DIR resumes: finished runs are kept.
@@ -12,6 +13,9 @@
 #                 instead of using the committed 0.21797.
 #   --check       a quick check instead (about 25 minutes): only the baseline and the best router
 #                 on seed 43.
+#   --factorial   run the four size × critical-path cells and the published baseline at the
+#                 published rate, three simulations at a time. Verify the per-seed and pooled CSVs.
+#                 The default output directory is research/outputs/routing-prefix-factorial-repro.
 #
 # Steps, each logged to DIR/reproduce.log:
 #   1. the family files (the committed lengthened traces, research/outputs/optrouting/data-prefix);
@@ -32,16 +36,21 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
-root=$here/../routing-prefix-repro rate=0.21797 calibrate= check=
+root= rate=0.21797 calibrate= check= factorial=
 while [[ $# -gt 0 ]]; do
   case $1 in
     --root) root=$2; shift 2 ;;
     --calibrate) calibrate=1; shift ;;
     --check) check=1; shift ;;
+    --factorial) factorial=1; shift ;;
     *) sed -n '2,33p' "$0" >&2; exit 2 ;;
   esac
 done
 [[ -n $check && -n $calibrate ]] && { echo "--check uses the committed rate; drop --calibrate" >&2; exit 2; }
+if [[ -n $factorial && ( -n $check || -n $calibrate ) ]]; then
+  echo "--factorial uses the five published seeds and fixed rate" >&2; exit 2
+fi
+root=${root:-$here/../routing-prefix${factorial:+-factorial}-repro}
 mkdir -p "$root"; root=$(cd "$root" && pwd)
 export ROUTING_PREFIX_ROOT=$root
 log() { echo "$(date '+%F %T') $*" | tee -a "$root/reproduce.log"; }
@@ -59,9 +68,11 @@ fi
 (cd "$repo" && go build ./...)
 
 cd "$here"
-if [[ -n $check ]]; then seeds=(43) group=V2; else seeds=(42 43 44 45 46) group=BEST; fi
+seeds=(42 43 44 45 46) group=BEST workers=()
+if [[ -n $check ]]; then seeds=(43) group=V2; fi
+if [[ -n $factorial ]]; then group=FACTORIAL workers=(--jobs 3); fi
 log "1. family files"
-python3 -I psweep.py prepare "${seeds[@]}" | tee -a "$root/reproduce.log"
+python3 -I psweep.py prepare "${seeds[@]}" ${factorial:+FACTORIAL} | tee -a "$root/reproduce.log"
 
 log "2. isolated.py --prefix${calibrate:+ and calibration}"
 python3 -I isolated.py --prefix --work "$root/work" > "$root/isolated.out" 2> "$root/isolated.log" & iso=$!
@@ -85,7 +96,7 @@ log "3. tagged family files"
 python3 -I psweep.py prepare "${seeds[@]}" "$group" | tee -a "$root/reproduce.log"
 
 log "4. psweep group $group, seeds ${seeds[*]}"
-python3 -I psweep.py --rate "$rate" --seeds "${seeds[@]}" "$group" >> "$root/reproduce.log" 2>&1
+python3 -I psweep.py --rate "$rate" "${workers[@]}" --seeds "${seeds[@]}" "$group" >> "$root/reproduce.log" 2>&1
 if [[ -z $check ]]; then
   python3 -I psweep.py --rate "$rate" pool > "$root/pooled.txt"
   tee -a "$root/reproduce.log" < "$root/pooled.txt"
@@ -98,13 +109,21 @@ fi
 refs=("$here"/../routing-prefix{-fam,-kv,}/results/results.txt)
 bad=0
 while IFS= read -r got; do
-  if cat "${refs[@]}" | grep -qxF "$got"; then
+  if [[ -n $factorial && $got == crit-only-mar-a2-w1-pw2\ seed\ * ]]; then continue; fi
+  if grep -qxF -- "$got" "${refs[@]}"; then
     log "match: ${got%% | med*}"
-  elif cat "${refs[@]}" | sed 's/ | kv .*//' | grep -qxF "${got% | kv *}"; then
+  elif grep -qxF -- "${got% | kv *}" "${refs[@]}"; then
     log "match (the committed line predates the KV field): ${got%% | med*}"
   else
     log "MISMATCH: $got"; bad=1
   fi
 done < <(grep -E " seed 4[2-6] \|" "$root/results.txt")
 grep -q FAILED "$root/results.txt" && { log "FAILED runs: grep FAILED $root/results.txt"; bad=1; }
+if [[ -n $factorial ]]; then
+  log "checking the four factorial cells and the published baseline"
+  python3 -I factorial_report.py --out "$root/results" | tee -a "$root/reproduce.log"
+  for table in pooled per-seed; do
+    diff -u "$here/../routing-prefix-factorial/results/$table.csv" "$root/results/$table.csv" || bad=1
+  done
+fi
 if [[ $bad == 0 ]]; then log "DONE: every result line matches the committed ones"; else log "DONE WITH DIFFERENCES"; exit 1; fi

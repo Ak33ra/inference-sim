@@ -2,10 +2,11 @@
 """Size-weighted routing with prefix caching on (ROUTING_EXPERIMENT_PREFIX.md).
 
     psweep.py prepare SEED... [GROUP...]     # build the tagged family files (serially; before any run)
-    psweep.py --rate R --seeds 43 GROUP...   # run the groups' jobs, all in parallel
+    psweep.py --rate R [--jobs N] --seeds 43 GROUP...   # run the groups' jobs
     psweep.py --rate R pool                  # pooled seeds 42-46 for every job run on all five
 
 Groups (ROUTING_EXPERIMENT_PREFIX.md):
+- FACTORIAL: the size × critical-path ablation at profile weight 2, plus the published pc11 baseline.
 - P1, P2, P3 (seed 43) and C (seeds 42, 44-46): size weights; reproduce_prefix.sh runs them, and
   V (the baseline and 1/T^2 pw 2, seed 43) is its --check.
 - K, K2, K3 (seed 43) and C2 (seeds 42, 44-46): KV-aware load, the miss cost, critical-path weights.
@@ -171,6 +172,11 @@ def jobs_for(group):
                 "geo-mar-a2-w4", "rem-mar-a1-w1"]
         pool_ = {j["name"]: j for g in ("P1", "P2") for j in jobs_for(g)}
         J += [pool_[k] for k in keep]
+    if group == "FACTORIAL":
+        controls = {j["name"]: j for g in ("P1", "P2", "K2") for j in jobs_for(g)}
+        J += [controls[k] for k in ("pc11", "ctrl-uniform-pw2", "size-mar-a2-w1-pw2", "crit-2-3-mar-a2-w1-pw2")]
+        add("crit-only-mar-a2-w1-pw2", "equal family weights, non-critical (slack > 2%) size x3, w = 1",
+            {**mar(2, 1), "refSeconds": 1}, ["--tag-size", "crit-only"], 2)
     return J
 
 
@@ -289,9 +295,12 @@ def prepare(seeds, groups=()):
     WORK.mkdir(parents=True, exist_ok=True)
     e.load_families(WORK, ["commit0", "oolong"])
     sized = (WORK / "request_times.json").exists()  # from isolated.py --prefix; the base files come first
+    modes = tag_modes(groups)
+    if set(groups) != {"FACTORIAL"}:
+        modes = sorted({"remaining", "geo", "t2r", "crit", "slack", *modes})
     for s in seeds:
         e.families(WORK, s); e.families(WORK, s, opt=True)
-        for m in sorted({"remaining", "geo", "t2r", "crit", "slack", *tag_modes(groups)}) if sized else ():
+        for m in modes if sized else ():
             e.families(WORK, s, size=m)
     print(f"family files for seeds {' '.join(map(str, seeds))} in {WORK}"
           + ("" if sized else " (no request_times.json yet: per-request size files skipped)"))
@@ -307,6 +316,13 @@ def main():
     i = args.index("--rate"); rate = args[i + 1]; args = args[:i] + args[i + 2:]
     if args[:1] == ["pool"]:
         return pool(rate)
+    workers = None
+    if "--jobs" in args:
+        i = args.index("--jobs")
+        if i + 1 == len(args) or not args[i + 1].isdigit() or int(args[i + 1]) < 1:
+            sys.exit("--jobs requires a positive integer")
+        workers = int(args[i + 1])
+        del args[i:i + 2]
     seeds = [43]
     if args[:1] == ["--seeds"]:
         j = next((n for n, a in enumerate(args[1:], 1) if not a.isdigit()), len(args))
@@ -317,7 +333,7 @@ def main():
     for p in (ROOT / "configs", ROOT / "logs"):
         p.mkdir(parents=True, exist_ok=True)
     base = [(j, s) for j, s in jobs if j["name"] == "pc11"]
-    with cf.ThreadPoolExecutor(len(jobs)) as ex:  # the baseline first, so every comparison has it
+    with cf.ThreadPoolExecutor(workers or len(jobs)) as ex:  # the baseline first, so every comparison has it
         list(ex.map(lambda a: run(a[0], rate, a[1]), base))
         list(ex.map(lambda a: run(a[0], rate, a[1]), [x for x in jobs if x not in base]))
     with RESULTS.open("a") as fh:

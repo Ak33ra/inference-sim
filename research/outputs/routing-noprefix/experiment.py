@@ -146,7 +146,7 @@ TIER_LABELS = {**{f"instance_{i}": {"research.blis/tier": "p1"} for i in (0, 1)}
 TIER_ALLOWED = {"P1": None, "P2": {"p12", None}, "P3": {None}}  # tier label values each class may use
 
 
-SIZE_MODES = ("remaining", "geo", "req", "tr2", "t2r", "crit", "slack", "critgeo")
+SIZE_MODES = ("remaining", "geo", "req", "tr2", "t2r", "crit", "slack", "critgeo", "crit-only")
 
 
 def size_mode(v):
@@ -205,9 +205,17 @@ def request_sizes(work, mode):
     to its optimum T; geo = sqrt(T * remaining); req = the request's own isolated duration;
     tr2 = (T * remaining^2)^(1/3) and t2r = (T^2 * remaining)^(1/3) (with alpha 3: q = 1/(T R^2), 1/(T^2 R));
     crit = T on the family's critical path (slack <= 2% of its makespan), else 2T; slack = T + the
-    request's slack (request_slack), both scaled to T."""
+    request's slack (request_slack), both scaled to T. crit-only applies the crit-2-3 slack
+    threshold to every family with a common base size of one."""
     times = json.loads((work / "request_times.json").read_text())
-    crit = (2.0, 2.0) if mode in ("crit", "critgeo") else tuple(map(float, mode.split("-")[1:])) if mode.startswith("crit-") else None
+    if mode == "crit-only":
+        crit = (2.0, 3.0)
+    elif mode in ("crit", "critgeo"):
+        crit = (2.0, 2.0)
+    elif mode.startswith("crit-"):
+        crit = tuple(map(float, mode.split("-")[1:]))
+    else:
+        crit = None
     slack = request_slack(work, times) if crit or mode == "slack" else {}
     out = {}
     for fam, v in times.items():
@@ -217,6 +225,8 @@ def request_sizes(work, mode):
             if crit or mode == "slack":
                 sl = slack[(fam, int(rid))]
                 base = math.sqrt(v["T"] * rem) if mode == "critgeo" else v["T"]  # critgeo: crit on sqrt(T R)
+                if mode == "crit-only":
+                    base = 1.0
                 out[(fam, int(rid))] = ((base if sl <= crit[0] / 100 * v["M"] else crit[1] * base) if crit
                                         else v["T"] + sl * k)
                 continue
@@ -255,24 +265,32 @@ def families(work, seed, short=None, classes=None, opt=False, size=None):
     elif opt:  # research: the family's optimal isolated latency (s) as its objective
         path = work / f"families-s{seed}-opt.jsonl"
         classes = {k: f"{OPT[k]:.4f}" for k in OPT}
-    if size is not None:  # research: per-request sizes, each family's optimum as the fallback
+    if size is not None:  # per-request sizes, with the family's base size as the fallback
         size_mode(size)
         path = work / f"families-s{seed}-size-{size}.jsonl"
-        classes = {k: f"{OPT[k]:.4f}" for k in OPT}
+        if size.removesuffix("+fam") == "crit-only":
+            classes = dict.fromkeys(OPT, "1.0000")
+        else:
+            classes = {k: f"{v:.4f}" for k, v in OPT.items()}
     if not path.exists():  # called once per seed from main(), before any parallel run
         lines = (work / "families.jsonl").read_text().splitlines()
         random.Random(seed).shuffle(lines)
+        sizes = None
         if size is not None:
             sizes = family_tags(work, size) if size.endswith("+fam") else request_sizes(work, size)
-            fams = [json.loads(l) for l in lines]
-            for f in fams:
-                tag_calls(f["requests"], f["id"], sizes)
-            lines = [json.dumps(f, separators=(",", ":")) for f in fams]
-        if classes is not None:
-            lines = [json.dumps({**(f := json.loads(l)), "slo_class": classes[f["id"]]},
-                                separators=(",", ":")) for l in lines]
         tmp = path.with_suffix(f".{os.getpid()}.tmp")  # concurrent writers of one file: identical content
-        tmp.write_text("\n".join(lines) + "\n"); tmp.replace(path)
+        with tmp.open("w") as fh:
+            for line in lines:
+                if classes is not None:
+                    family = json.loads(line)
+                    if sizes is not None:
+                        tag_calls(family["requests"], family["id"], sizes)
+                    family["slo_class"] = classes[family["id"]]
+                    json.dump(family, fh, separators=(",", ":"))
+                else:
+                    fh.write(line)
+                fh.write("\n")
+        tmp.replace(path)
     return path
 
 

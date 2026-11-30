@@ -21,6 +21,9 @@ To reproduce the table, see [Reproducing the headline](#reproducing-the-headline
 `research/outputs/routing-noprefix/reproduce_family.sh`, about 50 minutes, or `--check` in about 25.
 T, the remaining time and the slack are clairvoyant: they come from each family's isolated run.
 
+The [size and critical-path ablation](#size-and-critical-path-ablation) measures each signal
+independently at the same router settings.
+
 ## Setup
 
 | | |
@@ -458,3 +461,56 @@ research/outputs/routing-noprefix/reproduce_family.sh --check    # seed 43 only,
 - **Other rounds.** Groups K, K2, K3, C2, A1, A2, C3 and C4 in `psweep.py` rerun the remaining
   tables, after `psweep.py prepare <seeds> <groups>`. Each round section names its group, and the
   `ROUTING_PREFIX_ROOT` its runs used.
+
+## Size and critical-path ablation
+
+This extension of `research/family-priority` at `21daee1` uses the workload, simulator,
+router fork, isolated family runtimes and arrival seeds of the headline experiment. All four
+cells use a prefix-cache scorer at weight 1 and a marginal load scorer at weight 2. Family age
+and replica reservations are off. The policies change replica selection at request arrival.
+
+The size signal gives a family weight proportional to 1/T², where T is its median isolated
+completion time. The critical-path signal gives each call with slack above 2% of its family's
+isolated makespan one ninth of its base weight. The other 25,547 of 56,521 calls keep their full
+weight. Critical-only uses the same base weight for every family. The combined policy multiplies
+the two weights.
+
+Slowdown is loaded family completion time divided by T. Each seed contains the same 186 families.
+Dropping the first and last 18 family arrivals leaves 150 observations per seed. Mean, median and
+p99 pool those 750 observations. Batch makespan uses all 186 families and measures time between
+first arrival and last completion, averaged across the five seeds.
+
+| Routing signal | Mean slowdown | Median | p99 | Mean reduction vs equal weights | Mean reduction vs published baseline | Batch makespan (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Equal weights | 2.078 | 1.996 | 4.689 | 0.0% | −4.1% | 4,007 |
+| Short-family weight | 1.827 | 1.768 | 3.219 | 12.0% | 8.4% | 4,149 |
+| Critical-path weight | 1.909 | 1.790 | 4.070 | 8.1% | 4.4% | 3,980 |
+| Both weights | 1.737 | 1.662 | 3.012 | 16.4% | 13.0% | 4,096 |
+| Published baseline (`pc11`) | 1.996 | 1.920 | 4.051 | 3.9% | 0.0% | 4,009 |
+
+All four ablation cells use the same balance between prefix affinity and load. The published
+baseline puts weight 1 on active load, so it gives a different denominator. Adding criticality
+to size weighting cuts mean slowdown by a further 4.9% relative to size alone.
+
+Against equal weights, size alone cuts mean slowdown for the shortest 40% of families by 32.1%
+and raises it for the longer 60% by 3.6%. Criticality alone cuts both groups' means by about 8.1%.
+Together they cut the two groups' means by 34.6% and 2.2%, respectively. All three policies
+improve mean family slowdown on all five seeds. Criticality alone also finishes the batch
+earlier on every seed (0.7% earlier on average). Size alone finishes 3.6% later on average,
+and the combination finishes 2.2% later.
+
+All 25 policy/seed pairs completed all 56,521 requests. Three seed-43 replays (published baseline,
+size and combined) came from the previous verified reproduction. The 20 policy/seed result lines
+that already existed match Anthony's records to their published precision.
+
+To reproduce the ablation from the repository root, use the same environment as the headline.
+
+```bash
+source .inference-sim-env/activate
+research/outputs/routing-noprefix/reproduce_family.sh --factorial
+```
+
+The script checks the existing policies against the earlier result lines and all five policies
+against the [pooled table](research/outputs/routing-prefix-factorial/results/pooled.csv) and
+[per-seed table](research/outputs/routing-prefix-factorial/results/per-seed.csv).
+It stores the replays in `research/outputs/routing-prefix-factorial-repro/` by default.
