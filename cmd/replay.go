@@ -157,6 +157,26 @@ Example:
 			logrus.Infof("Loaded trace: %d records (mode=%s)", len(traceData.Records), traceData.Header.Mode)
 		}
 
+		researchBranchGapConfig = nil
+		if researchBranchGapManifest != "" {
+			shapes, err := cluster.LoadRequestServiceTimes(researchBranchGapManifest)
+			if err != nil {
+				logrus.Fatalf("branch gap manifest: %v", err)
+			}
+			if err := semiClosed.EnableBranchGap(shapes, researchBranchGapThresholdUs); err != nil {
+				logrus.Fatal(err)
+			}
+			researchBranchGapConfig = &sim.BranchGapConfig{Oracle: semiClosed, Priority: researchBranchGapPriority}
+			if researchBranchGapDecisions != "" {
+				f, err := os.Create(researchBranchGapDecisions)
+				if err != nil {
+					logrus.Fatal(err)
+				}
+				defer f.Close()
+				researchBranchGapConfig.Decisions = f
+			}
+		}
+
 		// #1530: refuse a trace whose source run had a multi-node fleet. Cross-node
 		// collective traffic is charged to step time, but replay cannot reconstruct a
 		// multi-node fleet — node pools are `blis run`-only and rejected below — so
@@ -675,26 +695,7 @@ Example:
 			}
 			logrus.Infof("Oracle request SJF: ranked %d requests by calibrated prefill/decode service time", len(config.ResearchRequestServiceUs))
 		}
-		researchBranchGapConfig = nil
-		if researchBranchGapManifest != "" {
-			shapes, err := cluster.LoadRequestServiceTimes(researchBranchGapManifest)
-			if err != nil {
-				logrus.Fatalf("branch gap manifest: %v", err)
-			}
-			if err := semiClosed.EnableBranchGap(shapes, researchBranchGapThresholdUs); err != nil {
-				logrus.Fatal(err)
-			}
-			researchBranchGapConfig = &sim.BranchGapConfig{Oracle: semiClosed, Priority: researchBranchGapPriority}
-			if researchBranchGapDecisions != "" {
-				f, err := os.Create(researchBranchGapDecisions)
-				if err != nil {
-					logrus.Fatal(err)
-				}
-				defer f.Close()
-				researchBranchGapConfig.Decisions = f
-			}
-			config.ResearchBranchGap = researchBranchGapConfig
-		}
+		config.ResearchBranchGap = researchBranchGapConfig
 		cs = cluster.NewClusterSimulator(config, cluster.NewSliceRequestSource(requests), onRequestDone)
 		// INV-13: the router the trace was recorded with, unless the command line names one.
 		router := reconcileReplayRouter(cmd, traceData.Header.Router)
