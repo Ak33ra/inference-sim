@@ -6,6 +6,8 @@ Use **zero seconds with shared replicas** as the clairvoyant branch-priority com
 
 ## Comparing the middle arrivals with Anthony’s results
 
+The cache-off follow-up runs both reservation policies at Anthony’s arrival rate and at 16 roots/s. It also repeats the cutoff sweep with the same inputs as the cache-on runs below. [Matched cache-off comparisons](branch-gap-cache-off.md)
+
 Anthony ran every family to completion. For the reported family metrics he sorted roots by arrival within each seed and dropped the first and last `floor(0.10 × N)`. That keeps arrivals 19–171 of 189, or 765 family observations over five seeds. The doubled replay keeps arrivals 38–341 of 378, or 304 observations on seed 42. Every policy is scored on the same family IDs for a given seed. Whole-batch makespan spans the full replay. [Anthony’s analysis](../three-tier-routing/replicate.py) · [Trimmed and full results by seed](branch-gap-slowdown.csv)
 
 At 16 roots/s on the original cohort, shared zero-cutoff priority raised mean slowdown by **0.22%** versus shared FCFS after trimming, compared with **0.15%** across all arrivals. Reserving two replicas with zero-cutoff priority raised it by **4.57%** after trimming and **4.84%** across all arrivals. The first slowdown column below gives the full-cohort comparison. The next three use the retained families and the cache-on isolated reference.

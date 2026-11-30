@@ -14,6 +14,8 @@ The branch oracle uses future prompt and decode lengths to advance the longest r
 
 The slowdown study divides each family's loaded time by its isolated time, reports median and p99 alongside the mean, and compares branch-priority cutoffs of 0, 5 and 20 seconds. [Family slowdown and threshold results](branch-gap-thresholds.md) · [Earlier request-policy slowdowns](request-policy-slowdown.csv)
 
+With prefix caching off, Anthony’s whole-family reservation reduced mean family slowdown at 0.223837 roots/s and increased it at 16 roots/s. Both rates use the same families, seeds and arrival trim. [Matched cache-off results](branch-gap-cache-off.md)
+
 ## Whole-cohort results
 
 All values are simulated seconds. Each row pools the same 189 families per seed through completion. Within a column, each request, session, eligible fork or family gets one vote.
