@@ -4,7 +4,26 @@ At 16 root families/s on the original cohort, removing the 20-second cutoff brou
 
 Use **zero seconds with shared replicas** as the clairvoyant branch-priority comparison. This lets a one-microsecond forecast lead qualify, preserves FCFS on ties, and measures how much knowing the longest remaining branch can buy. The policy knows the future call sizes, dependencies and fixed delays. Placement, batching and cache hits still affect actual completion. For this workload, shared FCFS is a competitive baseline. [Per-seed and pooled times and slowdowns](branch-gap-slowdown.csv) · [Eligibility, placement and queue decisions](branch-gap-threshold-decisions.csv)
 
-## Family and batch outcomes at 16 roots/s
+## Comparing the middle arrivals with Anthony’s results
+
+Anthony ran every family to completion. For the reported family metrics he sorted roots by arrival within each seed and dropped the first and last `floor(0.10 × N)`. That keeps arrivals 19–171 of 189, or 765 family observations over five seeds. The doubled replay keeps arrivals 38–341 of 378, or 304 observations on seed 42. Every policy is scored on the same family IDs for a given seed. Whole-batch makespan spans the full replay. [Anthony’s analysis](../three-tier-routing/replicate.py) · [Trimmed and full results by seed](branch-gap-slowdown.csv)
+
+At 16 roots/s on the original cohort, shared zero-cutoff priority raised mean slowdown by **0.22%** versus shared FCFS after trimming, compared with **0.15%** across all arrivals. Reserving two replicas with zero-cutoff priority raised it by **4.57%** after trimming and **4.84%** across all arrivals. The first slowdown column below gives the full-cohort comparison. The next three use the retained families and the cache-on isolated reference.
+
+| Policy | Minimum lead | All-arrival mean | Trimmed mean | Trimmed median | Trimmed p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shared FCFS | — | 3.798× | 3.811× | 3.535× | 9.067× |
+| Shared branch priority | 0 s | 3.803× | 3.819× | 3.531× | 9.031× |
+| Reserved FCFS | 0 s | 3.983× | 3.992× | 3.773× | 10.565× |
+| Reserved branch priority | 0 s | 3.981× | 3.985× | 3.764× | 10.563× |
+| Reserved branch priority | 5 s | 4.585× | 4.601× | 4.406× | 11.573× |
+| Reserved branch priority | 20 s | 4.752× | 4.766× | 4.445× | 11.713× |
+
+Using Anthony’s published isolated-time denominator as well as his trim, our mean slowdowns at 16 roots/s were **3.695×** for shared FCFS, **3.703×** for shared zero-cutoff priority and **3.864×** for reserved zero-cutoff priority. In Anthony’s own lower-rate, cache-off experiment, his three-tier policy reduced mean slowdown from **2.144× to 1.960×** on the middle arrivals (8.59%) and from **2.072× to 1.909×** on all arrivals (7.89%). His reservation benefit persists under both scoring rules. [Three-tier experiment and configuration](../three-tier-routing/README.md)
+
+The doubled trace illustrates why both populations are worth reporting. On its single seed, shared zero-cutoff priority raised p99 from 14.484× to 14.843× over all arrivals, but lowered it from 14.301× to 14.161× over the middle arrivals. Our 16 roots/s runs measure a burst followed by a long drain. In the five original-cohort FCFS runs, all roots had arrived by 10.71–12.21 s and the last family finished at 3,650–3,657 s. Trimming reproduces the arrival sampling rule while the retained families still experience that drain.
+
+## Full-cohort family and batch outcomes at 16 roots/s
 
 All rows include the entire cohort. Times are simulated seconds. Mean, median and p99 slowdown use each family's best observed isolated cache-on JSQ time. The final column uses the published cache-off isolated-routing time for comparison with the three-tier study. The 5-second cutoff was tested at 16 roots/s.
 
