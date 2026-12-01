@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify and summarize local admission experiments against archived FCFS runs."""
+"""Verify and summarize local admission experiments against same-rate FCFS runs."""
 import argparse
 import bisect
 from collections import defaultdict
@@ -30,11 +30,11 @@ def denominators():
     return result
 
 
-def read_cell(path, seed, optimal, reference=None):
+def read_cell(path, seed, optimal, reference=None, rate=RATE):
     """Return trimmed family records, clocks, and immutable workload identity."""
     workload, metrics, verification = [json.loads((path / name).read_bytes())
         for name in ('workload.json', 'metrics.json', 'verification.json')]
-    arrivals = dict(mode='poisson', rate_per_s=RATE, seed=seed)
+    arrivals = dict(mode='poisson', rate_per_s=rate, seed=seed)
     assert verification['verified'] and verification['source_totals'] == TOTALS, path
     assert verification['dependency_edges'] == 58354, path
     assert verification['arrivals'] == workload['arrivals'] == arrivals, path
@@ -177,35 +177,112 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
+def queue_observations(path, metrics, records, policy, seed, rate):
+    """Keep native admission counters separate from one-second gauge samples."""
+    steps, seconds = [], []
+    prefix = 'BLIS_RESEARCH_QUEUE '
+    for line in (path / 'run.log').read_text().splitlines():
+        if line.startswith(prefix):
+            observation = json.loads(line[len(prefix):])
+            histogram = [(tuple(map(int, key.split(','))), count)
+                         for key, count in observation['joint_histogram'].items()]
+            assert all(wait >= 0 and admitted > 0 and count > 0
+                       for (wait, admitted), count in histogram), path
+            assert sum(count for _, count in histogram) == observation['admission_steps'], path
+            assert sum(admitted * count for (_, admitted), count in histogram) == observation['admitted_requests'], path
+            for depth in (1, 2, 4):
+                assert sum(count for (wait, _), count in histogram if wait >= depth) == observation[f'wait_ge_{depth}'], path
+            assert sum(count for (wait, admitted), count in histogram if wait > admitted) == observation['wait_gt_admitted_steps'], path
+            assert max((wait for (wait, _), _ in histogram), default=0) == observation['peak_wait'], path
+            steps.append(dict(policy=policy, seed=seed, rate_per_s=rate,
+                instance=observation['instance'], window='full_replay',
+                **{key: observation[key] for key in ('admission_steps', 'wait_ge_1', 'wait_ge_2',
+                    'wait_ge_4', 'wait_gt_admitted_steps', 'peak_wait', 'admitted_requests')}))
+    if steps:
+        assert len(steps) == len({row['instance'] for row in steps}) == 8, path
+    series = metrics.get('server_series')
+    if series:
+        assert series['interval_s'] == 1, ('queue report requires one-second series', path)
+        assert len(series['engines']) == len({engine['id'] for engine in series['engines']}) == 8, path
+        start, end = records[0]['arrival_s'], records[-1]['arrival_s']
+        for engine in series['engines']:
+            values = engine['num_requests_waiting_last']
+            assert len(values) == engine['bins'], path
+            assert all(value >= 0 and value == int(value) for value in values), path
+            # BuildServerSeries includes the final (possibly zero-width) partial bin.
+            full = values[:-1]
+            retained = [value for index, value in enumerate(full) if start <= index + 1 <= end]
+            for window, samples in (('full_replay', full), ('retained_family_arrivals', retained)):
+                assert samples, (path, window)
+                seconds.append(dict(policy=policy, seed=seed, rate_per_s=rate,
+                    instance=engine['id'], window=window, engine_seconds=len(samples),
+                    wait_ge_1=sum(value >= 1 for value in samples),
+                    wait_ge_2=sum(value >= 2 for value in samples),
+                    wait_ge_4=sum(value >= 4 for value in samples), peak_wait=max(samples)))
+    return steps, seconds
+
+
+def write_queue_reports(out, steps, seconds, seeds):
+    for name, rows, denominator in (('queue-admission-steps', steps, 'admission_steps'),
+                                     ('queue-second-samples', seconds, 'engine_seconds')):
+        if not rows:
+            continue
+        grouped = defaultdict(list)
+        for row in rows:
+            grouped[row['policy'], row['window']].append(row)
+        pooled = []
+        for (policy, window), members in grouped.items():
+            assert {row['seed'] for row in members} == set(seeds), ('partial queue coverage', policy, window)
+            total = dict(policy=policy, seed=','.join(map(str, seeds)), rate_per_s=members[0]['rate_per_s'],
+                         instance='all', window=window)
+            for key in members[0]:
+                if key not in total:
+                    total[key] = (max if key == 'peak_wait' else sum)(row[key] for row in members)
+            pooled.append(total)
+        for row in rows + pooled:
+            for key in ('wait_ge_1', 'wait_ge_2', 'wait_ge_4', 'wait_gt_admitted_steps'):
+                if key in row:
+                    row[key + '_pct'] = 100 * row[key] / row[denominator] if row[denominator] else 0
+        write_csv(out / f'{name}.csv', rows)
+        write_csv(out / f'{name}-pooled.csv', pooled)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True, type=Path)
-    parser.add_argument('--baseline-root', required=True, type=Path)
+    parser.add_argument('--baseline-root', type=Path, help='Archived default-rate factorial runs; used only when same-root runs are absent')
+    parser.add_argument('--rate', type=float, default=RATE)
     parser.add_argument('--seeds', nargs='+', type=int, default=list(range(42, 47)))
-    parser.add_argument('--policies', nargs='+', choices=['size', 'hierarchical'], default=['size', 'hierarchical'])
+    parser.add_argument('--policies', nargs='*', choices=['size', 'hierarchical'], default=['size', 'hierarchical'],
+                        help='local policies to compare with FCFS; pass --policies alone for FCFS only')
     parser.add_argument('--include-router-both', action='store_true')
     args = parser.parse_args()
     optimal = denominators()
     labels = ['fcfs'] + args.policies + (['router-both'] if args.include_router_both else [])
     collected = {label: ([], []) for label in labels}
     per_seed, family_rows, evidence_counts, evidence_rows, competition = [], [], [], [], []
+    queue_steps, queue_seconds = [], []
     for seed in args.seeds:
-        baseline_path = args.baseline_root / 'work' / 'runs' / f'ctrl-uniform-pw2-r{RATE}-s{seed}'
-        baseline_records, baseline_clocks, reference = read_cell(baseline_path, seed, optimal)
+        reference = None
         group = []
         for label in labels:
+            path = args.root / 'runs' / f'{label}-s{seed}'
+            if not path.exists() and label in ('fcfs', 'router-both'):
+                assert args.rate == RATE and args.baseline_root is not None, ('missing same-rate run', path)
+                archived = 'ctrl-uniform' if label == 'fcfs' else 'crit-2-3-mar-a2-w1'
+                path = args.baseline_root / 'work' / 'runs' / f'{archived}-pw2-r{RATE}-s{seed}'
+            records, clocks, identity = read_cell(path, seed, optimal, reference, args.rate)
             if label == 'fcfs':
-                records, clocks = baseline_records, baseline_clocks
-            else:
-                path = (args.baseline_root / 'work' / 'runs' / f'crit-2-3-mar-a2-w1-pw2-r{RATE}-s{seed}'
-                        if label == 'router-both' else args.root / 'runs' / f'{label}-s{seed}')
-                records, clocks, _ = read_cell(path, seed, optimal, reference)
-                if label in args.policies:
-                    counts, observations = reorder_evidence(path, label, seed)
-                    evidence_counts.append(counts)
-                    evidence_rows.extend(observations)
-            metrics_path = baseline_path if label == 'fcfs' else path
-            competition.append(admission_competition(json.loads((metrics_path / 'metrics.json').read_bytes()), label, seed))
+                reference = identity
+            if label in args.policies:
+                counts, observations = reorder_evidence(path, label, seed)
+                evidence_counts.append(counts)
+                evidence_rows.extend(observations)
+            metrics = json.loads((path / 'metrics.json').read_bytes())
+            competition.append(admission_competition(metrics, label, seed))
+            steps, seconds = queue_observations(path, metrics, records, label, seed, args.rate)
+            queue_steps.extend(steps)
+            queue_seconds.extend(seconds)
             collected[label][0].extend(records)
             collected[label][1].append(clocks)
             family_rows.extend(dict(policy=label, seed=seed, **row) for row in records)
@@ -220,11 +297,15 @@ def main():
     write_csv(out / 'pooled.csv', pooled)
     write_csv(out / 'families.csv', family_rows)
     write_csv(out / 'admission-competition.csv', competition)
+    write_queue_reports(out, queue_steps, queue_seconds, args.seeds)
     if evidence_counts:
         write_csv(out / 'reorder-counts.csv', evidence_counts)
     if evidence_rows:
         write_csv(out / 'reorder-observations.csv', evidence_rows)
     (out / 'methodology.json').write_text(json.dumps(dict(
+        arrival_rate_per_s=args.rate,
+        queue_admission_steps='Full replay, per engine steps admitting at least one waiting request; depth immediately before FormBatch. Peak is over admission-bearing steps only. Admitted requests includes resumed admissions, not unique requests. Wait greater than admitted does not establish eligibility of remaining waiters. Pool by summing counters across replicas and seeds; no family trimming.',
+        queue_seconds='One-second endpoint bins from per-engine num_requests_waiting_last; step-end gauge held between scheduler steps, not all admission opportunities. Retained-arrival window runs from first to last retained family arrival, inclusive; trim is by FAMILY, not requests or seconds. Full-replay window uses complete one-second bins only. Pool across engines and seeds; max is maximum sampled depth.',
         denominator='Committed optrouting/data-prefix root_e2e.csv and oolong/root_e2e.csv root_median_s',
         trimming='First and last 18 families by (birth_us, trace_id) per seed; 150 retained',
         pooling='Concatenate retained families; inclusive quantile p99; arithmetic mean of untrimmed seed batch clocks',

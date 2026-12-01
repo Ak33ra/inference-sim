@@ -110,8 +110,9 @@ type SimConfig struct {
 
 // Simulator is the core object that holds simulation time, system state, and the event loop.
 type Simulator struct {
-	Clock   int64
-	Horizon int64
+	researchQueue *researchQueueStats
+	Clock         int64
+	Horizon       int64
 	// eventQueue has all the simulator events, like arrival and step events
 	eventQueue EventQueue
 	// WaitQ aka request waiting queue before it is scheduled
@@ -295,6 +296,7 @@ func NewSimulator(cfg SimConfig, kvStore KVStore, latencyModel LatencyModel) (*S
 	}
 	s.rng = NewPartitionedRNG(NewSimulationKey(cfg.Seed))
 	s.scheduler = NewScheduler(cfg.Scheduler)
+	s.researchQueue = newResearchQueueStats()
 
 	if err := cfg.Frontend.Validate(); err != nil {
 		return nil, fmt.Errorf("NewSimulator: %w", err)
@@ -1095,7 +1097,14 @@ func (sim *Simulator) scheduleBatch(now int64) {
 		batchCtx.SpecVerifyWidth = sim.specVerifyWidth
 		batchCtx.DraftSlots = sim.specDraftSlots
 	}
+	waitDepth := 0
+	if sim.researchQueue != nil {
+		waitDepth = sim.WaitQ.Len()
+	}
 	batchResult := sim.batchFormation.FormBatch(batchCtx)
+	if sim.researchQueue != nil {
+		sim.researchQueue.record(waitDepth, len(batchResult.NewlyScheduled))
+	}
 
 	// Apply result: update running batch
 	sim.RunningBatch = batchResult.RunningBatch

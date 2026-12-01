@@ -568,3 +568,69 @@ local_runs=research/outputs/routing-local-admission-repro
 python3 -I "$scripts/local_admission.py" --baseline-root "$baseline" --root "$local_runs"
 python3 -I "$scripts/local_admission_report.py" --baseline-root "$baseline" --root "$local_runs" --include-router-both
 ```
+
+### Higher arrival rate and replica queues
+
+We repeated the comparison at **0.36 root families/s**, the highest rate in the prefix-on
+calibration sweep, up from **0.21797/s**. The 186 families, their order and DAGs, the five
+Poisson arrival seeds (42–46), and the eight single-B200 replicas serving GPT-OSS-120B were
+the same. The two local policies kept the equal-weight, prefix-aware router. The final row
+uses Anthony's combined routing policy and FCFS admission. Each slowdown row pools the middle
+150 families by arrival per seed (750 observations). The whole-batch clock includes all 186
+families and is averaged over seeds.
+
+| Policy at 0.36 families/s | Mean family slowdown | Median | p99 | Batch makespan |
+| --- | ---: | ---: | ---: | ---: |
+| Equal-weight router, local FCFS | 2.840× | 2.662× | 6.622× | 3,889.19 s |
+| Same router, shortest family then FIFO | −0.14% | +0.39% | −3.79% | +0.08% |
+| Same router, shortest family then least slack | −0.74% | −0.30% | +1.12% | +0.03% |
+| Size-and-criticality router, local FCFS | −19.28% | −17.55% | −33.18% | +5.19% |
+
+Percentages are relative to FCFS at 0.36 families/s. Negative values are better. The
+hierarchy's change in mean slowdown relative to FCFS ranged from −1.92% to +0.19% across
+seeds. Its pooled mean was 0.60% lower than shortest family then FIFO, with a 5.10%
+higher p99. The local hierarchy finished the full batch 1.25 s later than FCFS on average.
+[Higher-load pooled outcomes](research/outputs/routing-local-admission-load/results/r0.36/pooled.csv) ·
+[Per-seed outcomes](research/outputs/routing-local-admission-load/results/r0.36/per-seed.csv)
+
+| FCFS queue pressure, pooled over 8 replicas and 5 seeds | 0.21797 families/s | 0.36 families/s |
+| --- | ---: | ---: |
+| Admissions with ≥2 requests waiting before batch formation | 2,398 / 280,230 (0.86%) | 5,065 / 279,390 (1.81%) |
+| Admissions with more waiting than admitted | 1,129 / 280,230 (0.40%) | 3,666 / 279,390 (1.31%) |
+| Maximum queue depth before an admission | 11 | 33 |
+| One-second replica samples with ≥2 waiting during the retained family arrivals | 1.18% | 2.05% |
+
+An admission is a replica scheduler step that accepts at least one request from the waiting
+queue. The first three rows cover the full replay. A step may admit multiple requests, and
+KV or batch limits may prevent a waiting request from entering. The last row samples the
+post-step waiting gauge at one-second intervals between the first and last retained family
+arrivals. Under the local hierarchy itself, 1.70% of higher-load admission steps saw at least
+two requests waiting and 1.22% admitted fewer than were waiting. Two waiting requests can
+also belong to different root families, in which case the shortest-family rule chooses between
+them before slack is considered.
+[Original-rate admissions](research/outputs/routing-local-admission-load/results/r0.21797/queue-admission-steps-pooled.csv) ·
+[Higher-rate admissions](research/outputs/routing-local-admission-load/results/r0.36/queue-admission-steps-pooled.csv) ·
+[Original-rate one-second samples](research/outputs/routing-local-admission-load/results/r0.21797/queue-second-samples-pooled.csv) ·
+[Higher-rate one-second samples](research/outputs/routing-local-admission-load/results/r0.36/queue-second-samples-pooled.csv)
+
+All 25 replays completed all 56,521 requests. The five freshly instrumented original-rate
+FCFS controls reproduced the archived workload and per-request metrics exactly. Within a
+seed, all four higher-load arms used identical family arrival times and request/token
+identities. Relative to the original rate, family arrival times scaled by 0.21797/0.36 to
+within one microsecond.
+
+To reproduce the higher-load comparison and the matched queue measurements at the original
+rate, use the completed factorial directory from the previous section.
+
+```bash
+source .inference-sim-env/activate
+scripts=research/outputs/routing-noprefix
+baseline=research/outputs/routing-prefix-factorial-repro
+runs=research/outputs/routing-local-admission-load-repro
+python3 -I "$scripts/local_admission.py" --baseline-root "$baseline" --root "$runs/r0.21797" \
+  --rate 0.21797 --policies fcfs --queue-report
+python3 -I "$scripts/local_admission_report.py" --root "$runs/r0.21797" --rate 0.21797 --policies
+python3 -I "$scripts/local_admission.py" --baseline-root "$baseline" --root "$runs/r0.36" \
+  --rate 0.36 --policies fcfs size hierarchical router-both --queue-report
+python3 -I "$scripts/local_admission_report.py" --root "$runs/r0.36" --rate 0.36 --include-router-both
+```

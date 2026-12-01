@@ -1,0 +1,2 @@
+policy,seed,rate_per_s,instance,window,admission_steps,wait_ge_1,wait_ge_2,wait_ge_4,wait_gt_admitted_steps,peak_wait,admitted_requests,wait_ge_1_pct,wait_ge_2_pct,wait_ge_4_pct,wait_gt_admitted_steps_pct
+fcfs,"42,43,44,45,46",0.21797,all,full_replay,280230,280230,2398,555,1129,11,282605,100.0,0.8557256539271313,0.19805160047104164,0.4028833458230739

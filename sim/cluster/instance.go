@@ -177,6 +177,7 @@ func (i *InstanceSimulator) Finalize() {
 	}
 	i.sim.Metrics.CacheHitRate = i.sim.Metrics.PromptCacheHitRate()
 	i.researchKVReport()
+	i.sim.WriteResearchQueueReport(os.Stderr, string(i.id))
 }
 
 // researchKVReport writes one stderr line per instance when BLIS_RESEARCH_KV_REPORT is set
