@@ -49,7 +49,14 @@ def read_cell(name, seed, reference):
         if retain:
             kept.append(row)
     batch_s = (max(f["completion_us"] for f in families) - families[0]["birth_us"]) / 1e6
-    return kept, batch_s
+    sessions = workload["sessions"]
+    assert len(sessions) == totals["sessions"]
+    assert len({(s["trace_id"], s["session_id"]) for s in sessions}) == len(sessions)
+    assert {s["trace_id"] for s in sessions} == rows.keys()
+    kept_ids = {r["family"] for r in kept}
+    session_s = [(s["completion_us"] - s["arrival_us"]) / 1e6
+                 for s in sessions if s["trace_id"] in kept_ids]
+    return kept, batch_s, session_s
 
 
 def summary(label, seed, rows, batches):
@@ -69,6 +76,12 @@ def reductions(group):
             row[f"mean_reduction_pct_vs_{control}"] = 100 * (1 - row["mean"] / by_label[control]["mean"])
 
 
+def latency_summary(label, unit, values):
+    return dict(policy=label, unit=unit, count=len(values), mean_s=statistics.fmean(values),
+                median_s=statistics.median(values),
+                p99_s=statistics.quantiles(values, n=100, method="inclusive")[98])
+
+
 def write_table(path, rows):
     with path.open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=rows[0], lineterminator="\n")
@@ -84,13 +97,16 @@ def main():
     per_seed = []
     all_rows = {label: [] for label in POLICIES}
     all_batches = {label: [] for label in POLICIES}
+    all_sessions = {label: [] for label in ("uniform", "critical")}
     for seed in psweep.SEEDS:
         reference = psweep.rows_of_seed(POLICIES["uniform"], RATE, seed)
         group = []
         for label, name in POLICIES.items():
-            rows, batch = read_cell(name, seed, reference)
+            rows, batch, session_s = read_cell(name, seed, reference)
             all_rows[label].extend(rows)
             all_batches[label].append(batch)
+            if label in all_sessions:
+                all_sessions[label].extend(session_s)
             group.append(summary(label, seed, rows, [batch]))
         reductions(group)
         per_seed.extend(group)
@@ -99,6 +115,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     write_table(out / "per-seed.csv", per_seed)
     write_table(out / "pooled.csv", pooled)
+    # Pool observations across seeds after the existing family arrival-rank trim.
+    # Each retained family's root and child sessions contribute once.
+    latency = []
+    for label, values in all_sessions.items():
+        latency.append(latency_summary(label, "session", values))
+        latency.append(latency_summary(label, "family", [float(r["e2e_s"]) for r in all_rows[label]]))
+    write_table(out / "pooled-latency.csv", latency)
     print((out / "pooled.csv").read_text(), end="")
 
 

@@ -122,7 +122,7 @@ grep -q FAILED "$root/results.txt" && { log "FAILED runs: grep FAILED $root/resu
 if [[ -n $factorial ]]; then
   log "checking the four factorial cells and the published baseline"
   python3 -I factorial_report.py --out "$root/results" | tee -a "$root/reproduce.log"
-  for table in pooled per-seed; do
+  for table in pooled per-seed pooled-latency; do
     diff -u "$here/../routing-prefix-factorial/results/$table.csv" "$root/results/$table.csv" || bad=1
   done
 fi
