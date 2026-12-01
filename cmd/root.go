@@ -877,7 +877,7 @@ func registerSimConfigFlags(cmd *cobra.Command) {
 	registerRouterFlags(cmd)
 
 	// Scheduler and preemption config
-	cmd.Flags().StringVar(&scheduler, "scheduler", "fcfs", "Instance scheduler: fcfs, priority-fcfs, sjf, reverse-priority")
+	cmd.Flags().StringVar(&scheduler, "scheduler", "fcfs", "Instance scheduler: "+strings.Join(sim.ValidSchedulerNames(), ", "))
 	cmd.Flags().StringVar(&preemptionPolicy, "preemption-policy", "fcfs", "Preemption victim selection: fcfs (tail-of-batch), priority (least-urgent SLO tier)")
 
 	// Policy bundle config

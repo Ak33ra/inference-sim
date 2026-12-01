@@ -92,6 +92,8 @@ func NewScheduler(name string) InstanceScheduler {
 		return &SJFScheduler{}
 	case "reverse-priority":
 		return &ReversePriority{}
+	case "research-family-order":
+		return newResearchFamilyScheduler()
 	default:
 		panic(fmt.Sprintf("unhandled scheduler %q", name))
 	}

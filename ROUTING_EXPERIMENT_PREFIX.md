@@ -514,3 +514,57 @@ The script checks the existing policies against the earlier result lines and all
 against the [pooled table](research/outputs/routing-prefix-factorial/results/pooled.csv) and
 [per-seed table](research/outputs/routing-prefix-factorial/results/per-seed.csv).
 It stores the replays in `research/outputs/routing-prefix-factorial-repro/` by default.
+
+## Shortest family first with local critical-path selection
+
+This experiment moves the scheduling decision inside each replica. Every local policy uses the
+factorial experiment's `ctrl-uniform-pw2` router, the same 186 lengthened families and the same
+five arrival streams. All eight B200 replicas are shared and prefix caching is on.
+
+When a replica forms a batch, it orders the ready requests in its waiting queue. It first picks
+the root family with the shortest total isolated runtime T. The size-only policy keeps FIFO
+order inside that family. The hierarchical policy picks the request with the least isolated DAG
+slack inside that family. Slack is computed from isolated request durations, dependencies and
+recorded delays, rounded to the nearest microsecond. Lower slack wins even when every available
+request is off the isolated critical path. Equal slack preserves queue order. One pair of families
+has identical T and is ordered by family ID. Both policies preserve the engine's existing KV
+protection, batch limits and FCFS preemption policy.
+
+The router sees the same prefix and load signals as the FCFS control. Changed admission order
+can change future cache contents, loads, child-request arrival times and placements. Family
+slowdown and batch makespan use the same denominators, trim and pooling as the routing table.
+
+| Policy | Mean slowdown | Median | p99 | Batch makespan |
+| --- | ---: | ---: | ---: | ---: |
+| Equal-weight router, local FCFS | 2.078× | 1.996× | 4.689× | 4,006.63 s |
+| Same router, shortest family then FIFO | −0.29% | −0.35% | +1.19% | +0.04% |
+| Same router, shortest family then least slack | +0.14% | −0.07% | +1.29% | +0.06% |
+| Earlier size-and-criticality router, local FCFS | −16.39% | −16.74% | −35.75% | +2.23% |
+
+Percentages are changes from the first row. Lower values are better. Each row includes 750
+retained family observations. Shortest-family-first with FIFO reduced mean slowdown on each
+seed. Adding least-slack selection increased mean slowdown relative to that size-only policy
+on every seed, by 0.43% pooled. Compared with FCFS the hierarchical policy's per-seed mean
+changes ranged from −0.34% to +1.05%.
+
+Across five hierarchical replays the scheduler logged 574 distinct same-family head reversals
+at the queue-ordering step. In 148 observations it admitted the lower-slack request on that tick
+and the displaced request later. Both entered on the same tick in 201 observations, and neither
+entered on that tick in 225. These counts cover observed head changes. Requests farther back in a
+batch can also change order. All 56,521 requests completed in every replay, and a fresh FCFS
+control on seed 43 reproduced the archived workload and per-request metrics exactly.
+[Pooled outcomes](research/outputs/routing-local-admission/results/pooled.csv) ·
+[Per-seed outcomes](research/outputs/routing-local-admission/results/per-seed.csv) ·
+[Queue decisions](research/outputs/routing-local-admission/results/reorder-counts.csv)
+
+To reproduce, start with a completed `reproduce_family.sh --factorial` directory. The commands
+below use that script's default output location.
+
+```bash
+source .inference-sim-env/activate
+scripts=research/outputs/routing-noprefix
+baseline=research/outputs/routing-prefix-factorial-repro
+local_runs=research/outputs/routing-local-admission-repro
+python3 -I "$scripts/local_admission.py" --baseline-root "$baseline" --root "$local_runs"
+python3 -I "$scripts/local_admission_report.py" --baseline-root "$baseline" --root "$local_runs" --include-router-both
+```
